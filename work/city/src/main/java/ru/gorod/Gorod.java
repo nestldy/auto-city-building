@@ -130,6 +130,17 @@ public final class Gorod implements ModInitializer {
             if(!player.getBlockPos().isWithinDistance(packet.origin(),packet.action()==Request.UPDATE?512:longRoute?360:156)){
                 message(player,"Подойди ближе к участку.");return;
             }
+            if(packet.action()==Request.FOREST){
+                Settings s=packet.settings();
+                var land=new ForestLand(world,packet.origin(),s.forestMargin);
+                Plan forest=Woodland.replay(s.forestSites,s.forestMargin,land::fits);
+                Build b=new Build(player,forest,packet,new HashMap<>());
+                // Imported projects retain the exact terrain-relative layout when reopened.
+                b.imported=true;
+                submit(b,packet);
+                message(player,"Посадка леса. Деревьев — "+forest.featureCount()+". Отмена — /gorod undo.");
+                return;
+            }
             if(packet.action()==Request.PARKING){
                 if(!world.isChunkLoaded(packet.origin()))return;
                 Build parking=log.at(packet.origin());
@@ -554,6 +565,7 @@ public final class Gorod implements ModInitializer {
         }
         boolean mayReplace(BlockState b,int y){
             if(b.hasBlockEntity())return false;
+            if(imported&&street.woodland&&street.mode==5&&ForestLand.clear(b))return true;
             if(!paving&&!imported&&Clearance.enabled(street))return true;
             if((street.river()||street.bridge())&&b.isOf(Blocks.WATER))return true;
             if(!b.getFluidState().isEmpty())return false;

@@ -92,7 +92,7 @@ final class Arena extends Spaces {
             for(int v=-(rz-radius/2);v<=rz-radius/2;v++){
                 int edgeX=m+sign*(m-3);
                 if(s.canopy&&v%6==0&&Math.abs(v)>2&&!aisle(Math.abs(v),rz-radius))box(edgeX,1,n+v,edgeX,roofY,n+v,dark);
-                if(s.detail>0&&s.canopy)for(int u=0;u<=tier;u++){
+                if(id!=44&&s.detail>0&&s.canopy)for(int u=0;u<=tier;u++){
                     int y=roofY-u/6,X=edgeX-sign*u;
                     at(X,y,n+v,v%6==0?dark:u==tier||s.design==1&&u%5<2?seat:u%4==0?glass:white);
                     if(u==tier-1&&v%3==0)at(X,y-1,n+v,light);
@@ -108,7 +108,7 @@ final class Arena extends Spaces {
                 }
             }
             if(sign==1||d>=75)board(n+sign*(n-3),tier+(tier>=9?6:4),-sign);
-            if(w>=57&&id==24){
+            if(w>=57&&(id==24||id==44)){
                 int X=m+sign*(rx-1);
                 for(int j=-4;j<=4;j++){
                     at(X,1,n+j,"spruce_stairs[facing="+(sign==1?"east":"west")+"]");at(X,4,n+j,glass);
@@ -117,6 +117,7 @@ final class Arena extends Spaces {
                 p.note("Скамейки команд");
             }
         }
+        if(id==44)oval();
         if(id!=25)p.note("Ворота",2);
         if(s.detail>0)p.note("Крытые трибуны",2);
         if(s.fixtures)for(int u:new int[]{-1,1})for(int v:new int[]{-1,1})
@@ -125,6 +126,28 @@ final class Arena extends Spaces {
             int x=m+u*(m-9),z=n+v*(n-4);
             if(p.get(x,1,z).equals("air")){Garden.kiosk(p,x,z,seat,white,false);p.note("Билетные кассы");}
         }
+    }
+    private void oval(){
+        int top=tier+13;
+        for(int x=-m;x<=m;x++)for(int z=-n;z<=n;z++){
+            int u=Math.abs(x),v=Math.abs(z);
+            int a=u-rx+radius,b=v-rz+radius;
+            int k=(int)Math.round(Math.hypot(Math.max(0,a),Math.max(0,b))+Math.min(0,Math.max(a,b)))-radius;
+            int x0=m+x,z0=n+z,t=a>b?v:u;
+            if(k==tier+3){
+                int first=u<4||v<4?6:1;
+                box(x0,first,z0,x0,top,z0,t%4==0?white:t%4==2?dark:"light_blue_stained_glass");
+                for(int y=7;y<top;y+=6)at(x0,y,z0,y==7&&t%4==1?light:white);
+                if(u==4||v==4)box(x0,1,z0,x0,6,z0,seat);
+            }
+            if(k<0||k>tier+3||!s.canopy||s.detail==0)continue;
+            int y=top+Math.min(k,tier+3-k)/4;
+            boolean rib=t%6==0||k==0||k==tier+3||k%7==3;
+            at(x0,y,z0,rib?white:(x+z)%2==0?glass:"light_blue_stained_glass");
+            if(rib)at(x0,y-1,z0,k==0&&t%3==0?light:edge);
+        }
+        p.note("Входные арки",4);
+        if(s.canopy&&s.detail>0)p.note("Кольцевая крыша");
     }
     void athletics(){
         int lanes=rx>=18&&rz>=21?3:2;

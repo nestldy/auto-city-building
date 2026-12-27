@@ -20,7 +20,22 @@ final class Architecture {
         "smooth_quartz white_concrete gray_stained_glass smooth_quartz polished_deepslate light_gray_concrete",
         "white_concrete smooth_sandstone cyan_stained_glass smooth_stone gray_concrete waxed_cut_copper"
     };
+    private static final String[] NEW={
+        "white_concrete smooth_quartz gray_stained_glass smooth_stone polished_deepslate gray_concrete",
+        "smooth_quartz white_concrete light_blue_stained_glass polished_andesite gray_concrete stripped_spruce_wood",
+        "white_concrete smooth_quartz light_gray_stained_glass smooth_stone gray_concrete moss_block",
+        "white_terracotta smooth_quartz cyan_stained_glass smooth_stone dark_prismarine waxed_cut_copper",
+        "bricks white_concrete glass smooth_stone polished_andesite red_terracotta",
+        "polished_deepslate white_concrete gray_stained_glass gray_concrete black_concrete oxidized_copper",
+        "smooth_sandstone smooth_quartz gray_stained_glass deepslate_tiles stone_bricks stripped_dark_oak_wood",
+        "bricks cut_sandstone gray_stained_glass deepslate_tiles mud_bricks dark_oak_planks",
+        "bricks smooth_quartz glass stone_bricks polished_andesite warped_planks",
+        "stripped_spruce_wood smooth_quartz gray_stained_glass dark_oak_planks polished_deepslate dark_prismarine",
+        "orange_terracotta smooth_sandstone light_blue_stained_glass bricks dark_prismarine pink_terracotta",
+        "smooth_quartz quartz_pillar light_gray_stained_glass white_concrete polished_andesite light_gray_concrete"
+    };
     static String[] palette(int id){
+        if(id>=60)return NEW[id-60].split(" ");
         return STYLES[id<52?id-36:Designs.GROUPS[id-52][0]].split(" ");
     }
     static void generate(Plan p,Settings s){
@@ -74,7 +89,7 @@ final class Architecture {
     }
     private static void unit(Plan p,Settings s,int i,int rank,int w,int d,int x,int z,int r,boolean arch){
         Settings a=s.copy();a.seed+=i*34993+rank*72211;
-        a.style=s.fronts[i]==0?Designs.defaultFace(s,i):35+s.fronts[i];
+        a.style=s.fronts[i]==0?Designs.defaultFace(s,i):Designs.faceId(s.fronts[i]);
         a.width=w;a.depth=d;
         a.floors=s.heights[i]!=0?s.heights[i]:Math.clamp(s.floors+(s.mix?Math.floorMod(i*2+rank+(s.seed&3),3)-1:0),1,18);
         Plan sub=new Plan();new Architecture(sub,a).house(arch);
@@ -90,7 +105,7 @@ final class Architecture {
     private final String[] a;
     private static final String SLAB="smooth_quartz_slab[type=top]",CAP="smooth_quartz_slab",IRON="iron_bars";
     Architecture(Plan plan,Settings settings){
-        p=plan;s=settings;w=s.width;d=s.depth;h=s.floors;m=w/2;top=h*4;id=s.style;modern=id>=44;
+        p=plan;s=settings;w=s.width;d=s.depth;h=s.floors;m=w/2;top=h*4;id=s.style;modern=id>=44&&(id<66||id==69||id==71);
         a=Buildings.palette(s);p.palette(a);
         wall=a[0];trim=a[1];glass=a[2];roof=a[3];base=a[4];accent=a[5];lamp=s.lights?"sea_lantern":trim;
         rail=switch(s.rail){case 1->IRON;case 2->"glass_pane";case 3->"dark_oak_fence";default->modern?"light_blue_stained_glass_pane":id==36?accent:IRON;};
@@ -105,7 +120,7 @@ final class Architecture {
                 panel(x,y,0,x,w,f);panel(x,y,d-1,x,w,f);
             }
             for(int z=1;z<d-1;z++)for(int x:new int[]{0,w-1})panel(x,y,z,z,d,f);
-            if(modern)tower(f,y);else classic(f,y);
+            if(id>=60)collection(f,y);else if(modern)tower(f,y);else classic(f,y);
             if(s.lights)for(int x=3;x<w-2;x+=6)for(int z=3;z<d-2;z+=6)p.set(x,y+4,z,lamp);
         }
         courtyardFace();
@@ -132,6 +147,101 @@ final class Architecture {
             p.fill(stair,1,d-3,stair,2,d-3,"air");
         }
         Rooms.home(p,s);
+    }
+    private void collection(int f,int y){
+        int bay=Math.max(4,Math.min(7,w/5));
+        for(int x=0;x<w;x++){
+            int t=Math.min(x,w-1-x),u=Math.abs(x-m);
+            boolean end=x==0||x==w-1;
+            if(id>=66&&id<=68||id==70){
+                String pier=id==68?new String[]{wall,"yellow_terracotta","blue_terracotta","bricks","mud_bricks"}[Math.floorMod(x/6+s.seed,5)]:wall;
+                boolean frame=id==68?x%6==0||end:t%4==0;
+                if(id==68||id==70){
+                    p.fill(x,y+1,0,x,y+4,0,pier);
+                    if(!frame)p.fill(x,y+(f==0?1:2),0,x,y+3,0,glass);
+                    if(frame)p.fill(x,y+1,-1,x,y+4,-1,trim);
+                    if(id==68&&x%6==3&&f==h-1)p.fill(x-2,y+5,0,Math.min(w-1,x+2),y+5,0,pier);
+                }
+                if(id==66||id==67){
+                    if(frame&&s.frame!=1){
+                        p.fill(x,y+1,-1,x,y+4,-1,trim);
+                        p.set(x,y+3,-2,"smooth_quartz_stairs[half=top,facing=south]");
+                        p.set(x,y+4,-2,trim);
+                    }else if(!frame){
+                        p.fill(x,y+(f==0?1:2),0,x,y+3,0,glass);
+                        if(f>0)p.set(x,y+1,-1,trim);
+                        if(t%4==2)p.set(x,y+3,-1,id==67?"chiseled_sandstone":CAP);
+                    }
+                    if(s.cornice!=1)p.set(x,y+4,-1,id==66?trim:"cut_sandstone");
+                }
+                if(f==0&&u>2&&!frame&&s.ground!=2){
+                    String cloth=id==70?"orange_wool":id==68?accent:"dark_prismarine";
+                    p.fill(x,3,-2,x,3,-1,x%2==0?cloth:"white_wool");
+                    if(s.detail>0&&x%4==1)p.set(x,1,-1,Garden.FLOWER);
+                }else if(f>0&&!frame&&balcony(f)&&(id==66||id==70||f%2==1)){
+                    p.fill(x,y,-2,x,y,-1,a[11]);
+                    p.set(x,y+1,-2,id==70&&x%3==0?Garden.FLOWER:rail);
+                }
+                continue;
+            }
+            boolean spine=switch(id){
+                case 60->u<=1;
+                case 62->t%10==0||t==1;
+                case 63->t%4==0;
+                case 64->t%9<2;
+                case 65->u==1||end;
+                case 69->x%7==0;
+                case 71->t%3==0;
+                default->false;
+            };
+            if(f==0&&u>2){
+                p.fill(x,1,0,x,3,0,t%5==0?base:glass);
+                if(t%5==0)p.fill(x,1,-1,x,4,-1,base);
+                if(s.cornice!=1)p.set(x,4,-1,trim);
+            }
+            if(f>0&&spine&&s.frame!=1){
+                String mat=switch(id){case 60,65->base;case 63->accent;case 64->wall;default->trim;};
+                p.fill(x,y+1,-1,x,y+4,-1,mat);
+                if(id==64&&t%9==1)p.fill(x,y+1,-2,x,y+4,-2,trim);
+                if(id==71&&f>h*2/3)p.fill(x,y+1,0,x,y+4,0,wall);
+            }
+            boolean balcony=balcony(f)&&f>0&&!spine&&switch(id){
+                case 60,61,63,69->true;
+                case 62->t%10<7;
+                case 64->t%9>4;
+                case 65->t%7<5;
+                case 71->false;
+                default->x%bay!=0;
+            };
+            if(balcony){
+                p.fill(x,y,-2,x,y,-1,id==61&&f%3!=0?accent:a[11]);
+                p.set(x,y+1,-2,id==69||id==62&&(x+f)%4==0?Garden.BUSH:rail);
+                if(t==0||id==64&&t%9==5)p.set(x,y+1,-1,rail);
+                if(x%4==2&&t>0){
+                    p.set(x,y+1,0,"dark_oak_door[facing=north,half=lower]");
+                    p.set(x,y+2,0,"dark_oak_door[facing=north,half=upper]");
+                }
+                if(id==62&&f%3==0||id==65)p.set(x,y+4,-2,trim);
+                if(s.detail>0&&(x+f*7)%13==0)p.set(x,y+1,-1,Garden.FLOWER);
+            }
+            if(f>0&&id==71){
+                if(f<h/2)p.set(x,y+1,0,(x+f)%3==0?trim:glass);
+                if(f>=h-3||f==h*2/3)p.set(x,y+4,-1,s.lights&&x%3==1?lamp:trim);
+            }
+            if(id==69&&f==h-1){
+                p.fill(x,top,-2,x,top,-1,accent);
+                if(x%5==0)p.fill(x,top+1,-1,x,top+3,-1,"spruce_fence");
+                p.fill(x,top+4,-1,x,top+4,2,x%2==0?"spruce_slab":"air");
+            }
+        }
+        if((id==60||id==61||id==69)&&f>0&&balcony(f)){
+            for(int side:new int[]{0,w-1})for(int z=1;z<d-2;z++){
+                int inner=side==0?1:w-2;
+                p.set(side,y,z,id==61?accent:trim);p.set(side,y+1,z,rail);
+                p.fill(side,y+2,z,side,y+3,z,"air");
+                p.fill(inner,y+1,z,inner,y+3,z,z%5==0?wall:glass);
+            }
+        }
     }
     private void panel(int x,int y,int z,int t,int width,int f){
         boolean corner=t==0||t==width-1;
@@ -283,7 +393,7 @@ final class Architecture {
                     p.set(x,y+4,d-1,accent);
                 }
             }
-            if(modern&&f>0&&id!=44&&id!=48)for(int side:new int[]{0,w-1}){
+            if(modern&&f>0&&id!=44&&id!=48&&id!=60&&id!=61&&id!=69)for(int side:new int[]{0,w-1}){
                 for(int z=2;z<d-2;z++){
                     int t=Math.min(z,d-1-z);
                     boolean fin=id==47?t%4==0:id==50?t%3==0:t%6==0;
@@ -348,7 +458,18 @@ final class Architecture {
         }
         for(int x:new int[]{0,w-1})p.fill(x,y+1,1,x,y+1,d-2,trim);
         boolean gable=s.roof==0&&(id==37||id==41);
-        boolean pitched=s.roof==2||s.roof==0&&(id==38||id==42||id==43);
+        boolean pitched=s.roof==2||s.roof==0&&(id==38||id==42||id==43||id==66||id==67||id==70);
+        if(id==67&&s.roof==0){
+            for(int x:new int[]{2,w-3}){
+                p.fill(x-1,y+1,0,x+1,y+4,3,wall);
+                p.fill(x-1,y+4,-1,x+1,y+4,3,trim);p.set(x,y+3,-1,lamp);
+                for(int k=0;k<3;k++)p.fill(x-2+k,y+5+k*2,-1+k,x+2-k,y+6+k*2,3-k,roof);
+                p.set(x,y+11,1,"lightning_rod");
+            }
+            p.fill(m-2,y+1,-1,m+2,y+5,-1,base);
+            p.fill(m-1,y+2,-2,m+1,y+4,-2,lamp);
+            p.set(m,y+3,-2,accent);p.set(m,y+4,-2,accent);p.set(m-1,y+3,-2,accent);
+        }
         if(gable){
             int rise=Math.min(9,m+(id==41?2:0));
             for(int i=1;i<=rise;i++){

@@ -66,7 +66,53 @@ final class Ghost {
         }
         marks=lines;
     }
+    private static volatile List<Line> forestEdge=List.of(),circle=List.of();
+    private static final Mesh empty=new Mesh();
+
+    static void forest(Plan trees,BlockPos origin,java.util.Map<Long,BlockPos> selection){
+        if(trees!=null&&trees.size()>0)show(trees,origin,0,false);
+        else current=new Placement(empty,origin,0);
+        // Combine adjacent cells of equal height. Only the outside of the painted area gets a stroke.
+        List<Face> fill=new ArrayList<>();
+        List<Line> edge=new ArrayList<>();
+        for(BlockPos a:selection.values()){
+            int u=a.getX(),v=a.getZ(),x=u-origin.getX(),z=v-origin.getZ();
+            float y=a.getY()-origin.getY()+1.045f;
+            BlockPos left=selection.get(BlockPos.asLong(u-1,0,v));
+            if(left==null||left.getY()!=a.getY()){
+                int n=1;
+                for(BlockPos b;(b=selection.get(BlockPos.asLong(u+n,0,v)))!=null&&b.getY()==a.getY();n++){}
+                fill.add(new Face(x,y,z,n,0,1,trees==null?0x6935efc2:0x3035efc2));
+            }
+            int ink=0xff4cffe2;
+            if(left==null)edge.add(new Line(x,y,z,0,0,1,ink,3));
+            if(!selection.containsKey(BlockPos.asLong(u+1,0,v)))edge.add(new Line(x+1,y,z,0,0,1,ink,3));
+            if(!selection.containsKey(BlockPos.asLong(u,0,v-1)))edge.add(new Line(x,y,z,1,0,0,ink,3));
+            if(!selection.containsKey(BlockPos.asLong(u,0,v+1)))edge.add(new Line(x,y,z+1,1,0,0,ink,3));
+        }
+        sidewalk=fill;forestEdge=edge;circle=List.of();
+    }
+    static void brush(BlockPos centre,int radius,boolean erase,net.minecraft.world.World world){
+        Placement place=current;
+        if(centre==null||place==null){circle=List.of();return;}
+        var p=place.origin;
+        int n=Math.max(64,radius*6);
+        float px=0,py=0,pz=0;
+        var lines=new ArrayList<Line>(n);
+        for(int i=0;i<=n;i++){
+            double a=2*Math.PI*i/n;
+            float x=(float)(centre.getX()-p.getX()+.5+Math.cos(a)*(radius+.4));
+            float z=(float)(centre.getZ()-p.getZ()+.5+Math.sin(a)*(radius+.4));
+            BlockPos at=ForestLand.ground(world,p.getX()+(int)Math.floor(x),p.getZ()+(int)Math.floor(z));
+            float y=(at==null?centre:at).getY()-p.getY()+1.095f;
+            if(i>0)lines.add(new Line(px,py,pz,x-px,y-py,z-pz,erase?0xffff9461:0xfffaffbc,3.8f));
+            px=x;py=y;pz=z;
+        }
+        circle=lines;
+    }
+
     static void hide() {
+        forestEdge=circle=List.of();
         marks=List.of();
         sidewalk=closure=List.of();
         current = null;
@@ -103,6 +149,8 @@ final class Ghost {
             VertexConsumer edge = context.consumers().getBuffer(RenderLayers.linesTranslucent());
             for (Line l : placement.mesh.lines) l.draw(pose, edge);
             for(Line l:marks)l.draw(pose,edge);
+            for(Line l:forestEdge)l.draw(pose,edge);
+            for(Line l:circle)l.draw(pose,edge);
         } finally {
             matrices.pop();
         }
@@ -142,6 +190,7 @@ final class Ghost {
         private final List<Line> lines = new ArrayList<>();
         private final int x0, z0, w, d;
 
+        Mesh(){x0=z0=w=d=0;}
         Mesh(Plan plan,boolean outline) {
             x0 = plan.minX()-1;
             z0 = plan.minZ()-1;

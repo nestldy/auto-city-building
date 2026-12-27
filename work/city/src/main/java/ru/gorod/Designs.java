@@ -5,6 +5,11 @@ package ru.gorod;
 /** Shared definitions used by the library, preview, saved projects and server. */
 final class Designs {
     static final int FIRST_GROUP=52;
+    static boolean groupId(int style){return style>=FIRST_GROUP&&style<60;}
+    static int newIcon(int mode,int id,int v){
+        int index=mode==3?12+id-42:mode==4?36:id-60;
+        return Transport.icon(Transport.GROUPS.length,0)+4*index+v;
+    }
     static final String[] COURTS={"Без двора","Тихий сад","Игровой двор","Двор с фонтаном","Спортивный двор","Сад камней","Кафе и перголы","Двор с парковкой","Променад"};
     static final String[] FORMS={"Уличный ряд","Два крыла","Замкнутый двор","Два ряда","Отдельные башни"};
     static final String[] DISTRICTS={"Старый город","Семейный район","Деловой центр","Культурный центр","Торговый район","Жилой массив","Зелёный квартал","Вокруг площади"};
@@ -12,10 +17,12 @@ final class Designs {
         {1,2,1,6,5,1}, {2,5,2,7,2,6}, {5,6,1,2,7,3}, {3,7,3,2,3,7},
         {4,4,4,4,4,4}, {0,0,0,0,0,0}, {8,10,9,13,11,12}, {6,7,5,1,3,2}
     };
-    static final String[] FACES=new String[17];
+    // Preserve the saved 1..16 face indices. The eight group presets are not individual facades.
+    static int faceId(int i){return i<=16?35+i:60+i-17;}
+    static final String[] FACES=new String[17+Catalog.HOMES.length-60];
     static {
         FACES[0]="Как в проекте";
-        for(int i=1;i<=16;i++)FACES[i]=Catalog.HOMES[35+i].name();
+        for(int i=1;i<FACES.length;i++)FACES[i]=Catalog.HOMES[faceId(i)].name();
     }
     static void group(Settings s,int id){
         var it=Catalog.HOMES[id];int i=id-FIRST_GROUP;
@@ -63,10 +70,11 @@ final class Designs {
         if(mode==1)return new String[]{"Тихая улица","Бульвар","Проспект","Магистраль"};
         if(mode==4){
             if(id==20)return new String[]{"Городская","У магазина","У стадиона","Без машин"};
-            if(id==24||id==25||id==26)return new String[]{"Клубная арена","Красная трибуна","Большой стадион","Открытые трибуны"};
+            if(id==24||id==25||id==26||id==44)return new String[]{"Клубная арена","Красная трибуна","Большой стадион","Открытые трибуны"};
             if(id==15)return new String[]{"Для малышей","Семейная","Игровой парк","Двор у дома"};
             return new String[]{"Городской","Зелёный","Парадный","Камерный"};
         }
+        if(mode==3&&id>=42)return new String[]{"Исходный","Светлый","Графитовый","Лазурный"};
         if(mode==3)return switch(id){
             case 0,1,39->new String[]{"Городская","С приёмным крылом","Медицинская башня","Стеклянный холл"};
             case 16,40->new String[]{"Полицейское бюро","С башней","Патрульная база","Штаб с атриумом"};
@@ -75,7 +83,7 @@ final class Designs {
             case 11,37->new String[]{"Классический","Городской отель","Высотный","Террасный"};
             default->new String[]{"Основной","С крыльями","Высокий корпус","Панорамный"};
         };
-        if(id>=FIRST_GROUP)return new String[]{"Исходный","С крыльями","Внутренний двор","Две линии"};
+        if(groupId(id))return new String[]{"Исходный","С крыльями","Внутренний двор","Две линии"};
         if(id==36||id==1)return new String[]{"Исходный","Панельный","Секционный","С лоджиями"};
         if(id>=44)return new String[]{"Исходный","Пентхаус","Высотный","С террасами"};
         return switch(Catalog.HOMES[id].group()){
@@ -98,7 +106,7 @@ final class Designs {
                 if(v==2){s.depth=Math.max(57,s.depth);s.sections=4;if(id==53){s.sections=5;s.court=5;s.width+=8;}}
                 if(v==3){s.sections=5;s.depth=Math.max(s.depth,55);}
             }else{
-                boolean tall=Catalog.HOMES[id].group()==4||id>=44;
+                boolean tall=Catalog.HOMES[id].group()==4||id>=44&&id<52;
                 switch(v){
                     case 1->{s.ground=1;s.theme=tall?2:3;s.porch=3;s.rail=1;s.cornice=2;s.attic=3;s.width+=4;s.floors+=1;}
                     case 2->{s.theme=tall?5:6;s.roof=tall?4:2;s.frame=2;s.pitch=2;s.floors+=tall?6:1;s.width+=6;s.depth+=2;}
@@ -131,6 +139,7 @@ final class Designs {
     }
     static int art(int mode,int i,int v){
         if(mode==2)return 544+v;
+        if(mode==0&&i>=60||mode==3&&i>=42||mode==4&&i==44)return newIcon(mode,i,v);
         if(v==0)return Catalog.icon(mode,i);
         int start=switch(mode){case 0->0;case 1->60;case 3->66;default->108;};
         return 561+3*(start+i)+v-1;

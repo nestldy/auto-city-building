@@ -14,6 +14,8 @@ public final class Settings implements Cloneable {
     public int treeHeight,treeSpan;
     public int nature,bridgeStyle,loop,roomSeed;
     public boolean replace=true,approaches=true,autoProfile=true,bufferStops=true,stairs=true,woodland=false;
+    // The packet contains only recipe data. The history stores the actual blocks of a painted forest.
+    transient int[] forestSites=new int[0];
     public int forestMix=7,forestMin=75,forestMax=115,forestMargin=2;
     public boolean crossing(){return mode==1&&network==2&&variant==3;}
     public boolean footbridge(){return bridge()&&variant>=4;}
@@ -27,7 +29,7 @@ public final class Settings implements Cloneable {
     public int design, court, courtDepth=19, arrangement, sections=4, spacingHomes;
     static final int SLOTS=24; // six persistent indices on each side of the block
     public int[] fronts=new int[SLOTS],heights=new int[SLOTS];
-    public boolean group(){return mode==0&&style>=Designs.FIRST_GROUP;}
+    public boolean group(){return mode==0&&Designs.groupId(style);}
     public int service=0,space=0,theme=0,ground=0,attic=0,terrace=0,balconyStep=0;
     public int paving=0,pathWidth=3,pattern=0,layout=0,amenity=0,density=2;
     public int[] edits=new int[0];
@@ -49,7 +51,7 @@ public final class Settings implements Cloneable {
     public boolean towers(){return mode==0&&(shape==3||shape==5||shape==0&&style==30);}
     public int maxTowerGap(){return Math.min(20,shape==5?width<23?width-12:(width-18)/2:width-12);}
     public int towerGap(){return Math.max(2,Math.min(maxTowerGap(),clearX==0?Math.max(3,Math.min(width/7,6)):clearX));}
-    public boolean arena(){return mode==4&&space>=24&&space<=27;}
+    public boolean arena(){return mode==4&&(space>=24&&space<=27||space==44);}
     public int[] plots={0,0,0,0};
     public int[] services=new int[4],frontVariants=new int[4],yards=new int[4];
     int yard(int k){return yards[k]==0?court:yards[k]-1;}
@@ -67,13 +69,13 @@ public final class Settings implements Cloneable {
         if(group())return 47;
         if(mode!=4)return mode==3?21:15;
         if(space<24)return space==0?1:ribbon()?7:13;
-        return switch(space){case 24,25,26->43;case 27,31->31;case 36,38,43->15;case 37->35;default->23;};
+        return switch(space){case 24,25,26,44->43;case 27,31->31;case 36,38,43->15;case 37->35;default->23;};
     }
     public int minDepth(){
         if(group())return 43;
         if(mode!=4)return mode==3?17:13;
         if(space<24)return ribbon()?4:13;
-        return switch(space){case 24,25,26->55;case 27,37->31;case 30,31,36,38,43->15;default->23;};
+        return switch(space){case 24,25,26,44->55;case 27,37->31;case 30,31,36,38,43->15;default->23;};
     }
     // Networks share the road editor and the same control point coordinates.
     public int network, variant, tracks=2, waterWidth=13, waterDepth=5, deckHeight=5, span=18;
@@ -88,7 +90,7 @@ public final class Settings implements Cloneable {
     public Settings copy() {
         try {
             Settings s = (Settings) super.clone();
-            s.services=services.clone();s.frontVariants=frontVariants.clone();s.yards=yards.clone();
+            s.forestSites=forestSites.clone();s.services=services.clone();s.frontVariants=frontVariants.clone();s.yards=yards.clone();
             s.fronts=fronts.clone();s.heights=heights.clone();s.edits=edits.clone();s.materials = materials.clone();s.route=route.clone();s.plots=plots.clone();
             return s;
         } catch (CloneNotSupportedException ex) { throw new AssertionError(ex); }
@@ -113,11 +115,11 @@ public final class Settings implements Cloneable {
             if(treeHeight!=0)treeHeight=Math.clamp(treeHeight,3,m.maxHeight());
             if(treeSpan!=0)treeSpan=Math.clamp(treeSpan,3,m.maxSpan());
         }else treeHeight=treeSpan=0;
-        if(mode==2&&style>=Designs.FIRST_GROUP)style=37;
+        if(mode==2&&Designs.groupId(style))style=37;
         if(fronts==null||fronts.length!=SLOTS)fronts=fronts==null?new int[SLOTS]:java.util.Arrays.copyOf(fronts,SLOTS);
         if(heights==null||heights.length!=SLOTS)heights=heights==null?new int[SLOTS]:java.util.Arrays.copyOf(heights,SLOTS);
         for(int i=0;i<SLOTS;i++){
-            fronts[i]=Math.clamp(fronts[i],0,16);
+            fronts[i]=Math.clamp(fronts[i],0,Designs.FACES.length-1);
             heights[i]=Math.clamp(heights[i],0,mode==2?12:18);
         }
         court=Math.clamp(court,0,Designs.COURTS.length-1);
@@ -198,7 +200,7 @@ public final class Settings implements Cloneable {
         int k=arrangement==4?Math.min(sections,3):sections;
         return Math.clamp((width-6-k*(arrangement==4?11:7))/(k-1),0,10);
     }
-    public int maxWidth(){return group()?101:mode==4?(ribbon()?35:arena()?111:81):mode==3?57:mode==2?41:mode==0&&rowCount>1?31:51;}
-    public int maxDepth(){return group()?89:mode==4?(ribbon()?240:arena()?127:81):mode==3?49:mode==2?35:mode==0&&rowCount>1?27:45;}
-    public int maxFloors(){return group()?18:mode==3?24:mode==2?12:mode==0&&rowCount>1?Math.min(32,100/rowCount):48;}
+    public int maxWidth(){return group()?101:mode==4?(ribbon()?35:arena()?111:81):mode==3?(service>=42&&service<=44?109:61):mode==2?41:mode==0&&rowCount>1?31:51;}
+    public int maxDepth(){return group()?89:mode==4?(ribbon()?240:arena()?127:81):mode==3?(service>=42&&service<=44?121:service==58?75:51):mode==2?35:mode==0&&rowCount>1?27:45;}
+    public int maxFloors(){return group()?18:mode==3?(service<42?24:Metropolis.limit(service)):mode==2?12:mode==0&&rowCount>1?Math.min(32,100/rowCount):48;}
 }

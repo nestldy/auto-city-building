@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom-remap' version '1.14.10'
 }
 
-version = '1.10.0+1.21.11'
+version = '1.11.0+1.21.11'
 group = 'ru.gorod'
 
 dependencies {
@@ -32,3 +32,11 @@ tasks.register('checkJunctions', JavaExec) {
     maxHeapSize = '640m'
 }
 tasks.named('check') { dependsOn 'checkJunctions' }
+
+tasks.register('checkExpansion', JavaExec) {
+    dependsOn junctionChecksClasses
+    classpath = sourceSets.junctionChecks.runtimeClasspath
+    mainClass = 'ru.gorod.ExpansionCheck'
+    maxHeapSize = '900m'
+}
+tasks.named('check') { dependsOn 'checkExpansion' }

@@ -9,6 +9,7 @@ class Civic {
     static final String[] TITLES={"","","","","","","SHOP","MARKET","MALL","CAFE","FOOD","HOTEL","","BANK","","","","","KINO","SPORT","","","",""};
     static int type(int id){return id<36?id:new int[]{8,11,14,0,16,32}[id-36];}
     static String[] palette(int id){
+        if(id>=42)return Metropolis.palette(id);
         if(id>=36)return new String[]{
             "blue_concrete yellow_concrete light_blue_stained_glass smooth_stone polished_deepslate yellow_concrete",
             "white_terracotta smooth_quartz gray_stained_glass dark_prismarine polished_blackstone waxed_cut_copper",
@@ -34,7 +35,7 @@ class Civic {
         light=s.lights?"sea_lantern":trim;
         rng=new java.util.Random(s.seed);
     }
-    static void create(Plan p,Settings s){if(type(s.service)>=24)new Institutions(p,s).build();else new Civic(p,s).build();}
+    static void create(Plan p,Settings s){if(s.service>=42)new Metropolis(p,s).build();else if(type(s.service)>=24)new Institutions(p,s).build();else new Civic(p,s).build();}
     void at(int x,int y,int z,String block){p.set(x,y,z,block);}
     void box(int x,int y,int z,int a,int b,int c,String block){p.fill(x,y,z,a,b,c,block);}
     boolean classic(){return id==4||id==13||id==14||id==17||id==24||id==25||id==29||id==31||id==32;}
@@ -342,7 +343,7 @@ class Civic {
         }
         box(m-1,1,b,m+1,3,b,"air");
     }
-    private static String glyph(char c){
+    static String glyph(char c){
         return switch(c){
             case 'A'->"010101111101101";case 'B'->"110101110101110";
             case 'C'->"111100100100111";case 'D'->"110101101101110";

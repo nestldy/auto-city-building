@@ -1,11 +1,12 @@
 {
   "schemaVersion": 1,
   "id": "gorod",
-  "version": "1.10.0+1.21.11",
+  "version": "1.11.0+1.21.11",
   "name": "Город • Архитектор",
+  "authors": ["nestl_dy"],
   "contributors": ["Exsilit (Tree Repository)"],
   "icon": "assets/gorod/textures/gui/style_0.png",
-  "description": "Конструктор зданий, улиц и кварталов с объёмным предпросмотром. Откройте клавишей G или командой /gorod.",
+  "description": "Здания, улицы, кварталы и леса с объёмным предпросмотром. Откройте редактор командой /gorod или назначенной клавишей (по умолчанию G).",
   "environment": "*",
   "entrypoints": {
     "main": ["ru.gorod.Gorod"],

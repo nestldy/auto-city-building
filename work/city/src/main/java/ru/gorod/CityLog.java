@@ -67,7 +67,7 @@ final class CityLog {
                 l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);h=Math.max(h,y);n=Math.min(n,z);f=Math.max(f,z);
             }
             Settings s=b.street;
-            String title=b.paving?"Благоустройство":b.imported?(s.mode==1?"Дорога из мира":"Постройка из мира"):Catalog.label(s);
+            String title=b.imported&&s.mode==5&&s.woodland?"Лес":b.paving?"Благоустройство":b.imported?(s.mode==1?"Дорога из мира":"Постройка из мира"):Catalog.label(s);
             int icon=s.special()?Transport.icon(s.network,s.variant):b.paving?Catalog.icon(4,0):s.mode==2?Catalog.icon(0,10):Catalog.icon(s.mode,Catalog.current(s));
             return new Entry(b.id,b.parent,b.site.asLong(),System.currentTimeMillis(),title,icon,b.pos.length,b.road,b.paving,b.imported,l,t,n,r,h,f,"",b.paving?7:s.river()?6:s.special()?5:s.mode==1?2:s.mode==4?3:s.mode==5?4:1);
         }

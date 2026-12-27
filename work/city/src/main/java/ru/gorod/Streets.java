@@ -509,7 +509,7 @@ public final class Streets {
             for(int x:xs)for(int z:zs)signals(x,z);
         }
         if (!district) return;
-        boolean[] used = new boolean[Designs.FIRST_GROUP];
+        boolean[] used = new boolean[Catalog.HOMES.length];
         for (int j = 0; j < 2; j++) {
             for (int i = 0; i < 2; i++) {
                 lot(xs[i] + half + 1, zs[j] + half + 1, lotWidth, lotDepth,
@@ -703,13 +703,13 @@ public final class Streets {
             house.seed = lotSeed.nextInt();
             house.floors = Math.max(1, house.floors - lotSeed.nextInt(1 + house.floors / 2));
             if (s.mix) {
-                do house.style = lotSeed.nextInt(used.length); while (used[house.style]);
+                do house.style = lotSeed.nextInt(used.length); while (Designs.groupId(house.style)||used[house.style]);
                 house.shape = house.roof = house.mural = 0;
                 Arrays.fill(house.materials, "");
                 if (Catalog.HOMES[house.style].group()==1) house.floors = Math.min(house.floors, 3);
             }
         }
-        if(s.fronts[index]!=0)house.style=35+s.fronts[index];
+        if(s.fronts[index]!=0)house.style=Designs.faceId(s.fronts[index]);
         if(s.heights[index]!=0)house.floors=s.heights[index];
         house.court=0;house.rowCount=1;
         used[house.style] = true;

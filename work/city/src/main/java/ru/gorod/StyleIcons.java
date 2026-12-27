@@ -6,7 +6,7 @@ import net.minecraft.util.Identifier;
 
 /** Transparent previews in two resolutions, rendered from the procedural styles. */
 final class StyleIcons {
-    private static final Identifier[] ICONS = new Identifier[Transport.icon(Transport.NAMES.length,0)];
+    private static final Identifier[] ICONS = new Identifier[Designs.newIcon(4,44,3)+1];
     private static final Identifier[] HD=new Identifier[ICONS.length];
     private static final java.util.LinkedHashSet<Identifier> recent=new java.util.LinkedHashSet<>();
     static {

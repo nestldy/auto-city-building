@@ -73,6 +73,21 @@ final class EditorScreen extends Screen {
     private static final String[] DIVIDE={"Нет","Бордюр","Газон","Изгородь"};
     private static final String[] PAINT_FILTER={"Все","По цвету","Семейство","Недавние","Избранное"};
     private boolean buildMenu,seamMenu,help,editSeed,shelf,inventory;
+    private boolean binding;
+    private String bindingHint="";
+    private void menuKey(net.minecraft.client.util.InputUtil.Key next){
+        var open=GorodClient.open;
+        for(var other:client.options.allKeys){
+            if(other!=open&&!other.isUnbound()&&other.getBoundKeyTranslationKey().equals(next.getTranslationKey())){
+                bindingHint="Занято · "+Text.translatable(other.getId()).getString();
+                binding=false;return;
+            }
+        }
+        open.setBoundKey(next);
+        net.minecraft.client.option.KeyBinding.updateKeysByCode();
+        client.options.write();
+        binding=false;bindingHint="Сохранено";
+    }
     private static final String[] DETAIL={"Свободно","Обычно","Плотно"};
     private int contentsPage;
     private boolean keepCounts;
@@ -210,6 +225,8 @@ final class EditorScreen extends Screen {
         choiceId=id;chooser=settings.mode==2?4:0;
     }
     private int servicePage;
+    private static final int SERVICE_PAGES=(Catalog.SERVICES.length+20)/21;
+    private void turnServices(int by){servicePage=Math.floorMod(servicePage+by,SERVICE_PAGES);}
     private void buildingsForLot(){
         int width=Math.min(w-32,905),height=Math.min(h-20,550);
         int x=(w-width)/2,y=(h-height)/2;
@@ -229,9 +246,9 @@ final class EditorScreen extends Screen {
             action(l,t,cw-4,ch-4,()->{choiceId=id;chooser=7;});
         }
         text("Размеры корпуса подстроятся под участок.",x+12,y+height-24,MUTED);
-        button("‹",x+width-128,y+height-30,31,20,0,()->servicePage=0);
-        center((servicePage+1)+" / 2",x+width-69,y+height-24,PALE);
-        button("›",x+width-43,y+height-30,31,20,0,()->servicePage=1);
+        button("‹",x+width-128,y+height-30,31,20,0,()->turnServices(-1));
+        center((servicePage+1)+" / "+SERVICE_PAGES,x+width-69,y+height-24,PALE);
+        button("›",x+width-43,y+height-30,31,20,0,()->turnServices(1));
     }
     private void applyDesign(int v){
         Settings s=settings;
@@ -294,7 +311,7 @@ final class EditorScreen extends Screen {
         for(int i=0;i<names.length;i++){
             int t=i,l=x+12+i%cols*cw,b=y+36+i/cols*ch;
             boolean over=hover(l,b,cw-4,ch-4),selected=i==picked;
-            int icon=transport?Transport.icon(s.network,i):yard?552+i:faces?Catalog.icon(0,i==0?(Designs.defaultFace(s,section)):35+i):Designs.art(mode,choiceId,i);
+            int icon=transport?Transport.icon(s.network,i):yard?552+i:faces?Catalog.icon(0,i==0?(Designs.defaultFace(s,section)):Designs.faceId(i)):Designs.art(mode,choiceId,i);
             rect(l,b,cw-4,ch-4,over?MINT:selected?0xff798cff:BORDER);
             g.fillGradient(l+1,b+1,l+cw-5,b+ch-5,over?0xff2e3b55:selected?0xff293568:0xff202837,0xff0d121c);
             int foot=rows==1?37:20;
@@ -307,7 +324,7 @@ final class EditorScreen extends Screen {
                 String dims=transport?a.tracks+" пут.  ·  "+Streets.width(a)+" бл.":chooser==7?(s.width+8)+" × "+(s.depth+8)+"  ·  "+Math.min(12,a.floors)+" эт.":a.mode==1?a.lanes+" пол.  ·  "+Streets.width(a)+" бл.":a.width+" × "+a.depth+(a.mode==4?" бл.":"  ·  "+a.floors+" эт.");
                 center(dims,l+cw/2-2,b+ch-17,selected?TEXT:MUTED);
             }
-            if(over&&faces&&i!=0)message=Catalog.HOMES[35+i].hint();
+            if(over&&faces&&i!=0)message=Catalog.HOMES[Designs.faceId(i)].hint();
             action(l,b,cw-4,ch-4,()->applyDesign(t));
         }
         text(crop(message,width-132),x+13,y+height-21,PALE);
@@ -356,7 +373,7 @@ final class EditorScreen extends Screen {
                 button("‹  Все участки",x,y+8,span,20,0,()->tab=0);return;
             }
         }
-        int id=s.fronts[k]>0?35+s.fronts[k]:Designs.defaultFace(s,k);
+        int id=s.fronts[k]>0?Designs.faceId(s.fronts[k]):Designs.defaultFace(s,k);
         rect(x,y,span,53,hover(x,y,span,53)?HOVER:FIELD);
         StyleIcons.draw(g,Catalog.icon(0,id),x+2,y+2,49);
         text(crop(Catalog.HOMES[id].name(),span-60),x+53,y+12,TEXT);
@@ -602,12 +619,13 @@ final class EditorScreen extends Screen {
         int offset=home||quarter?22:0;
         if(home){
             int unit=(left-15)/2;
-            button("Новые",6,TOP+26,unit-1,18,category==6?1:0,()->{category=category==6?0:6;first=0;});
+            button("Новые",6,TOP+26,unit-1,18,category==7?1:0,()->{category=category==7?0:7;first=0;});
             button("Группы",6+unit,TOP+26,unit,18,category==5?1:0,()->{category=category==5?0:5;first=0;});
         }
         if(quarter)button("Проекты кварталов  ›",6,TOP+26,left-15,18,2,()->chooser=2);
-        int[] list=java.util.stream.IntStream.range(0,quarter?Designs.FIRST_GROUP:items.length)
-            .filter(i->category==0||quarter&&category==5&&i>=36||home&&category==6&&i>=36||items[i].group()==category||settings.mode==5&&category==4&&i>=Forest.START).toArray();
+        int[] list=java.util.stream.IntStream.range(0,items.length)
+            .filter(i->!quarter||!Designs.groupId(i))
+            .filter(i->category==0||quarter&&category==5&&i>=36||home&&category==6&&i>=36||home&&category==7&&i>=60||settings.mode==3&&category==7&&i>=42||items[i].group()==category||settings.mode==5&&category==4&&i>=Forest.START).toArray();
         if(list.length==0)return;
         int available=h-FOOT-TOP-51-offset;
         shown=Math.min(list.length,Math.max(1,available/(road?52:60)));row=Math.min(88,available/shown);
@@ -1052,7 +1070,7 @@ final class EditorScreen extends Screen {
         if(help&&seamMenu){pavingDialog();return;}
         if(inventory&&help){inventoryDialog();return;}
         if(help&&shelf){shelfDialog();return;}
-        int boxW=help?362:266,boxH=help?310:117;
+        int boxW=help?362:266,boxH=help?333:117;
         int x=modalX=(w-boxW)/2,y=modalY=(h-boxH)/2;
         rect(0,0,w,h,0xc0060d14);
         rect(x-1,y-1,boxW+2,boxH+2,0xff3a566b);rect(x,y,boxW,boxH,PANEL);
@@ -1086,7 +1104,12 @@ final class EditorScreen extends Screen {
             "/gorod history    История   /gorod import   Из мира",
             "/gorod caps    Плиты    /gorod connect    Соединить"
         };
-        int yy=y+33;
+        text("Меню города",x+14,y+38,PALE);
+        button(binding?"Нажми клавишу":GorodClient.open.getBoundKeyLocalizedText().getString(),
+            x+112,y+31,136,21,binding?1:2,()->{binding=true;bindingHint="";});
+        button("Сбросить",x+253,y+31,boxW-267,21,0,()->menuKey(GorodClient.open.getDefaultKey()));
+        text(crop(binding?"Esc отменяет выбор":bindingHint.isEmpty()?"Нажми на клавишу, чтобы назначить другую.":bindingHint,boxW-28),x+14,y+58,MINT);
+        int yy=y+77;
         for(int i=0;i<lines.length;i++){
             if(i==5||i==11||i==15)yy+=6;
             text(lines[i],x+14,yy,i==15?MINT:i>=5&&i<11?TEXT:PALE);
@@ -1101,11 +1124,12 @@ final class EditorScreen extends Screen {
         Settings s=settings;
         int x=right+10,span=pane-20,y=TOP+10;
         if(s.mode==5){
-            button("Деревья Exsilit   ·   370   ›",x,y-4,span,21,2,this::showTrees);
+            button("Деревья · 370",x,y-4,span/2-2,21,0,this::showTrees);
+            button("Кисть леса",x+span/2+1,y-4,span-span/2-1,21,2,ForestBrush::open);
             if(Forest.active(s)){
                 var tree=Forest.current(s);
                 int height=tree.height(s),diameter=tree.breadth(height,s.treeSpan);
-                button(s.woodland?"Кисть леса":"Ряды",x,y+21,span-46,19,s.woodland?1:0,()->{s.woodland=!s.woodland;rebuild();});
+                button(s.woodland?"Роща  ·  сменить":"Ряды  ·  сменить",x,y+21,span-46,19,s.woodland?1:0,()->{s.woodland=!s.woodland;rebuild();});
                 if(s.woodland){
                     for(int i=0;i<4;i++){
                         int bit=1<<i;
@@ -1115,8 +1139,8 @@ final class EditorScreen extends Screen {
                     number("Высота",height,y+70,3,tree.maxHeight(),1,v->s.treeHeight=v);
                     number("От, %",s.forestMin,y+99,50,125,5,v->s.forestMin=v);
                     number("До, %",s.forestMax,y+128,s.forestMin,150,5,v->s.forestMax=v);
-                    number("В ряду",s.rowCount,y+157,1,5,1,v->s.rowCount=v);
-                    number("Рядов",s.density+1,y+186,1,4,1,v->s.density=v-1);
+                    number("В группе",s.rowCount,y+157,1,5,1,v->s.rowCount=v);
+                    number("Групп",s.density+1,y+186,1,4,1,v->s.density=v-1);
                     number("Интервал",s.clearX,y+215,0,24,1,v->s.clearX=v);
                     number("До зданий",s.forestMargin,y+244,0,10,1,v->s.forestMargin=v);
                     toggle("Серия",s.repeated,y+275,()->s.repeated=!s.repeated);
@@ -1479,8 +1503,15 @@ final class EditorScreen extends Screen {
                 select("Корпус",new String[]{"Как в проекте","Прямой","С крыльями","Ступенями"},s.layout,y,v->s.layout=v);y+=24;
                 select("Палитра",Catalog.THEMES,s.theme,y,v->s.theme=v);y+=27;
                 toggle("Вывеска и символика",s.signs,y,()->s.signs=!s.signs);y+=25;
-                toggle("Козырёк у входа",s.canopy,y,()->s.canopy=!s.canopy);y+=25;
-                toggle("Обстановка помещений",s.interior,y,()->s.interior=!s.interior);y+=32;
+                toggle(s.service==62?"Солнечные навесы":"Козырёк у входа",s.canopy,y,()->s.canopy=!s.canopy);y+=25;
+                if(s.service>=60&&s.service<=62){
+                    toggle("Припаркованные машины",s.cars,y,()->s.cars=!s.cars);y+=28;
+                }else{
+                    if(s.service>=42&&s.service<=44){
+                        toggle("Самолёты на перроне",s.cars,y,()->s.cars=!s.cars);y+=25;
+                    }
+                    if(s.service!=44){toggle("Обстановка помещений",s.interior,y,()->s.interior=!s.interior);y+=27;}
+                }
                 text(crop(item.hint(),span),x,y,MUTED);
             }else{
                 select("Окна",new String[]{"Авто","Узкие","Широкие","Панорамные"},s.windows,y,v->s.windows=v);y+=26;
@@ -1541,7 +1572,8 @@ final class EditorScreen extends Screen {
             toggle(s.arena()?"Прожекторы":"Фонари",s.fixtures,y,()->s.fixtures=!s.fixtures);y+=24;
             if(s.arena()){
                 select("Наполнение",DETAIL,s.detail,y,v->s.detail=v);y+=28;
-                if(id!=27){
+                if(id==44)toggle("Кольцевая крыша",s.canopy,y,()->s.canopy=!s.canopy);
+                else if(id!=27){
                     text("Размер арены влияет на число",x,y,PALE);
                     text("рядов, ярусов и лож.",x,y+14,PALE);
                     text("Для навесов выбери «Обычно»",x,y+34,MUTED);
@@ -2204,6 +2236,11 @@ final class EditorScreen extends Screen {
         }
     }
     @Override public boolean mouseClicked(Click click,boolean twice){
+        if(binding){
+            if(click.button()>1)menuKey(net.minecraft.client.util.InputUtil.Type.MOUSE.createFromCode(click.button()));
+            else binding=false;
+            return true;
+        }
         double x=click.x()/scale,y=click.y()/scale;
         mx=(int)x;my=(int)y;
         for(Hit hit:actions)if(hit.has(x,y)){
@@ -2249,7 +2286,7 @@ final class EditorScreen extends Screen {
         return true;
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double amount){
-        if(chooser>=0){if(chooser==6)servicePage=amount<0?1:0;return true;}
+        if(chooser>=0){if(chooser==6)turnServices(amount<0?1:-1);return true;}
         if(gallery){treePage(amount<0?1:-1);return true;}
         if(history!=null){historyStep(amount<0?1:-1);return true;}
         if(layout!=null){if(layout.libraryOpen&&x/scale>=right)layout.page(amount<0?1:-1);else layout.zoom((int)(x/scale),(int)(y/scale),Math.pow(1.18,amount));return true;}
@@ -2269,10 +2306,15 @@ final class EditorScreen extends Screen {
     }
     @Override public boolean keyPressed(KeyInput key){
         int k=key.key();
+        if(binding){
+            if(k==GLFW.GLFW_KEY_ESCAPE)binding=false;
+            else menuKey(net.minecraft.client.util.InputUtil.fromKeyCode(key));
+            return true;
+        }
         if(chooser>=0){
             if(k==GLFW.GLFW_KEY_ESCAPE)chooser=chooser==7?6:-1;
-            if(chooser==6&&k==GLFW.GLFW_KEY_LEFT)servicePage=0;
-            if(chooser==6&&k==GLFW.GLFW_KEY_RIGHT)servicePage=1;
+            if(chooser==6&&k==GLFW.GLFW_KEY_LEFT)turnServices(-1);
+            if(chooser==6&&k==GLFW.GLFW_KEY_RIGHT)turnServices(1);
             return true;
         }
         if(gallery){

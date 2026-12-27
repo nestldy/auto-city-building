@@ -10,10 +10,10 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
     Request(boolean undo,BlockPos origin,int rotation,Settings settings,boolean repair,int action,long target){
         this(undo,origin,rotation,settings,repair,action,target,"",0);
     }
-    static final int BUILD=0,REDO=1,OPEN=2,UPDATE=3,LIGHTS=4,LIST=5,SELECT=6,IMPORT=7,CAPTURED=8,CAPS=9,CONNECT=10,AREA=11,TREES=12,PARKING=13,INSERT=14,GROUP=15;
+    static final int BUILD=0,REDO=1,OPEN=2,UPDATE=3,LIGHTS=4,LIST=5,SELECT=6,IMPORT=7,CAPTURED=8,CAPS=9,CONNECT=10,AREA=11,TREES=12,PARKING=13,INSERT=14,GROUP=15,FOREST=16;
     Request(boolean undo,BlockPos origin,int rotation,Settings settings,boolean repair){this(undo,origin,rotation,settings,repair,BUILD,0);}
     Request(boolean undo,BlockPos origin,int rotation,Settings settings){this(undo,origin,rotation,settings,false);}
-    static final Id<Request> ID=new Id<>(Identifier.of("gorod","place_v13"));
+    static final Id<Request> ID=new Id<>(Identifier.of("gorod","place_v14"));
     static final PacketCodec<RegistryByteBuf,Request> CODEC=PacketCodec.of(Request::write,Request::read);
     public Id<Request> getId(){return ID;}
     private void write(RegistryByteBuf buf){
@@ -24,6 +24,12 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
         if(action==LIST||action==SELECT||action==GROUP){
             buf.writeLong(target);buf.writeByte(rotation);
             if(action!=SELECT){buf.writeString(query,64);buf.writeByte(category);}
+            return;
+        }
+        if(action==FOREST){
+            buf.writeBlockPos(origin);buf.writeByte(settings.forestMargin);
+            buf.writeShort(settings.forestSites.length);
+            for(int value:settings.forestSites)buf.writeShort(value);
             return;
         }
         if(action==IMPORT){buf.writeBlockPos(origin);buf.writeLong(target);return;}
@@ -62,6 +68,17 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
             long key=buf.readLong();
             if(action!=SELECT)return new Request(false,BlockPos.ORIGIN,buf.readUnsignedByte(),null,false,action,key,buf.readString(64),buf.readUnsignedByte());
             return new Request(false,BlockPos.ORIGIN,buf.readUnsignedByte(),null,false,action,key);
+        }
+        if(action==FOREST){
+            BlockPos site=buf.readBlockPos();
+            Settings s=Catalog.fresh(5,0);
+            s.woodland=true;s.forestMargin=buf.readUnsignedByte();
+            int n=buf.readUnsignedShort();
+            Woodland.checkLength(n,s.forestMargin);
+            s.forestSites=new int[n];
+            for(int i=0;i<n;i++)s.forestSites[i]=buf.readShort();
+            s.space=Forest.START+s.forestSites[3];s.clamp();
+            return new Request(false,site,0,s,false,action,0);
         }
         if(action==IMPORT)return new Request(false,buf.readBlockPos(),0,null,false,action,buf.readLong());
         if(action==REDO||action==CAPS||action==TREES)return new Request(false,BlockPos.ORIGIN,0,null,false,action,0);

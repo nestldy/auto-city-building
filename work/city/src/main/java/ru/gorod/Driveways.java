@@ -138,9 +138,15 @@ final class Driveways {
             for(int k=3;k<=8;k++)if(RoadCut.paint(ground(g,k*sign,v)))count++;
             if(count>=3)stripes++;
         }
+        // A multi-storey car park has no transverse stall lines beside its central ramp.
+        // Match its entrance dashes plus the blue P panel to support lots without a journal.
+        var sign=at(g.x(6,-1),g.z(6,-1));
+        boolean covered=painted==2&&world.isChunkLoaded(sign)&&
+            RoadLinks.name(world.getBlockState(sign.up(3))).equals("blue_concrete")&&
+            RoadLinks.name(world.getBlockState(sign.up(9))).equals("blue_concrete");
         if(stripes<1&&(painted<1||painted>3))return null;
-        if(newStreet&&stripes<2)return null;
-        if(newStreet){
+        if(newStreet&&!covered&&stripes<2)return null;
+        if(newStreet&&!covered){
             // Closed or unmarked roads can also end on a zebra. Require stall-length
             // stripes on both sides of the aisle, not fragments of a dashed line.
             for(int side:new int[]{-1,1}){
@@ -188,7 +194,10 @@ final class Driveways {
             if(item.id()==req.target()||item.road()||item.imported()||item.repair()||
                !item.overlaps(l-24,t-24,r+24,b+24)||BlockPos.unpackLongY(item.site())!=origin.getY())continue;
             var old=log.active(item.id());
-            if(old==null||old.street.edits.length==0&&old.street.mode!=2&&old.street.court!=7&&!(old.street.mode==4&&old.street.space==20))continue;
+            if(old==null)continue;
+            var project=old.street;
+            boolean garage=project.mode==3&&project.service>=60&&project.service<=62;
+            if(!garage&&project.edits.length==0&&project.mode!=2&&project.court!=7&&!(project.mode==4&&project.space==20))continue;
             var gates=Projects.generate(old.street.copy()).gates;
             if(gates.isEmpty())continue;
             var linked=new java.util.HashSet<Integer>();

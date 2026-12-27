@@ -91,6 +91,7 @@ public final class GorodClient implements ClientModInitializer {
                         }catch(RuntimeException e){Gorod.LOG.warn("Invalid blueprint {}",i+1,e);}
                     }
                 }
+                if(data.has("forestBrush"))ForestBrush.restore(JSON.fromJson(data.get("forestBrush"),Woodland.Options.class));
                 if(data.has("paletteChoice"))EditorScreen.restoreChoice(JSON.fromJson(data.get("paletteChoice"),EditorScreen.PaletteChoice.class));
                 restoreList(data,"favorites",EditorScreen.favorites,512);
                 restoreList(data,"recent",EditorScreen.recent,40);
@@ -133,6 +134,7 @@ public final class GorodClient implements ClientModInitializer {
                 ClientCommandManager.literal("gorod").executes(c->{requested=true;return 1;})
                     .then(ClientCommandManager.literal("history").executes(c->{history(0,0);return 1;}))
                     .then(ClientCommandManager.literal("import").executes(c->{startImport();return 1;}))
+                    .then(ClientCommandManager.literal("forest").executes(c->{ForestBrush.requestMenu();return 1;}))
                     .then(ClientCommandManager.literal("trees").executes(c->{simple(Request.TREES);return 1;}))
                     .then(ClientCommandManager.literal("caps").executes(c->{simple(Request.CAPS);return 1;}))
                     .then(ClientCommandManager.literal("parking").executes(c->{parking();return 1;}))
@@ -157,6 +159,7 @@ public final class GorodClient implements ClientModInitializer {
     static void save(){
         try{
             var data=JSON.toJsonTree(settings).getAsJsonObject();
+            data.add("forestBrush",JSON.toJsonTree(ForestBrush.options));
             rememberRoad();
             data.add("roadDrafts",JSON.toJsonTree(roads));data.addProperty("roadFamily",roadFamily);
             data.add("paletteChoice",JSON.toJsonTree(EditorScreen.choice));
@@ -327,6 +330,7 @@ public final class GorodClient implements ClientModInitializer {
         Ghost.paving(java.util.Set.of());
     }
     static void cancel(){
+        ForestBrush.clear();
         clearEdges();
         highlight=0;inserting=false;insertAt=null;insertPlan=null;
         importing=paving=false;firstCorner=hoverCorner=null;corners.clear();region=null;areaSize=0;
@@ -375,8 +379,9 @@ public final class GorodClient implements ClientModInitializer {
     private static void tick(MinecraftClient c){
         PlantRenderer.check(c);
         if(highlight>0&&(c.world==null||--highlight==0)){highlight=0;Ghost.hide();}
-        if(c.world==null || c.player==null){if(editing||importing||paving)cancel();incoming=null;return;}
+        if(c.world==null || c.player==null){if(editing||importing||paving||ForestBrush.active())cancel();incoming=null;return;}
         while(open.wasPressed())if(c.currentScreen==null)requested=true;
+        if(ForestBrush.tick(c,requested)){requested=false;return;}
         if(requested){
             requested=false;
             cancel();c.setScreen(new EditorScreen());return;
@@ -613,6 +618,7 @@ public final class GorodClient implements ClientModInitializer {
         }
     }
     public static boolean scroll(double dy){
+        if(ForestBrush.controlling())return ForestBrush.scroll(dy);
         if(!controlling() || dy==0)return false;
         if(locked||inserting)return true;
         int step=dy>0?1:-1;
@@ -649,6 +655,7 @@ public final class GorodClient implements ClientModInitializer {
         }
     }
     public static boolean click(int button,int action){
+        if(ForestBrush.controlling()&&button<=1)return ForestBrush.click(button,action);
         if(paving&&button<=1&&MinecraftClient.getInstance().currentScreen==null){
             if(action==GLFW.GLFW_PRESS)areaClick(button==1);
             return true;
@@ -692,6 +699,7 @@ public final class GorodClient implements ClientModInitializer {
         }
     }
     public static boolean key(int key,int action,int mods){
+        if(ForestBrush.controlling())return ForestBrush.key(key,action,mods);
         if(paving&&key==GLFW.GLFW_KEY_BACKSPACE&&action==GLFW.GLFW_PRESS){
             if(!corners.isEmpty())corners.removeLast();
             region=null;areaSize=0;paintPreview(MinecraftClient.getInstance());return true;
@@ -730,6 +738,7 @@ public final class GorodClient implements ClientModInitializer {
         return true;
     }
     private static void hud(DrawContext ctx){
+        if(ForestBrush.controlling()){ForestBrush.hud(ctx);return;}
         if(paving){
             var c=MinecraftClient.getInstance();int x=ctx.getScaledWindowWidth()/2,y=ctx.getScaledWindowHeight()-74;
             String title=corners.isEmpty()?"Тротуар  ·  ЛКМ по первому углу":(corners.size()<3?"Прямоугольник":"Многоугольник")+"   "+corners.size()+" / 12   "+(areaSize<0?"Слишком большой":areaSize+" бл.");

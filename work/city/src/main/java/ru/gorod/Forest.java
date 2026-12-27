@@ -36,7 +36,12 @@ final class Forest {
     }
     static boolean active(Settings s){return s.mode==5&&s.space>=START;}
     static Model current(Settings s){return model(s.space-START);}
-    static final String[] species={"Дуб","Ель","Берёза","Сакура"};
+    static final String[] species={"Дуб","Ель","Берёза","Сакура","Тёмный дуб","Акация","Пальма","Тропики","Сухое"};
+    static int species(int model){
+        String name=model(model).name();
+        for(int i=0;i<species.length;i++)if(name.startsWith(species[i]+" "))return i;
+        throw new IllegalArgumentException(name);
+    }
     static void grove(Plan p,Settings s){
         var rng=new java.util.Random(s.seed);
         var main=current(s);
@@ -44,7 +49,8 @@ final class Forest {
         var chosen=new java.util.ArrayList<Integer>();
         for(int i=0;i<species.length;i++)if((s.forestMix&(1<<i))!=0)chosen.add(i);
         int cells=s.rowCount*(s.density+1);
-        int step=Math.max(4,span+s.clearX),jitter=Math.max(1,step/5);
+        int step=Math.max(4,span+s.clearX);
+        int[][] centres=Woodland.grove(cells,step,s.seed);
         for(int i=0;i<cells;i++){
             if(i%chosen.size()==0)java.util.Collections.shuffle(chosen,rng);
             String kind=species[chosen.get(i%chosen.size())];
@@ -56,8 +62,7 @@ final class Forest {
             var model=candidates.get(rng.nextInt(candidates.size()));
             var tree=model.make(h,diam);
             if(p.size()+tree.size()>260000)throw new IllegalArgumentException("Уменьши размер или число деревьев");
-            int x=(i%s.rowCount)*step-(s.rowCount-1)*step/2+rng.nextInt(-jitter,jitter+1);
-            int z=i/s.rowCount*step+rng.nextInt(-jitter,jitter+1);
+            int x=centres[i][0],z=centres[i][1];
             int turn=rng.nextInt(4);
             var piece=new Plan();piece.paste(tree,x,0,z,turn);
             var group=new java.util.ArrayList<StreetLights.Part>();

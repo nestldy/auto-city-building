@@ -106,7 +106,7 @@ class Spaces {
             case 20->new Parking(p,s).build();
             case 21,39->new Transit(p,s).stopSite();
             case 22->new Transit(p,s).fuelSite();
-            case 24,25,26,27->new Arena(p,s).build();
+            case 24,25,26,27,44->new Arena(p,s).build();
             case 28,29,30,31,32,33,34,35->new Sights(p,s).build();
             case 37->new Sights(p,s).amusement();
             case 40->new Sights(p,s).pools();
