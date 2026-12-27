@@ -1,0 +1,145 @@
+package ru.gorod;
+
+import java.util.*;
+import net.minecraft.block.BlockState;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.registry.Registries;
+
+/** Extend a road edit to the end of each cut arm, even if it overhangs another lane. */
+final class LampRepair {
+    static boolean pole(String b){return b.equals("andesite_wall")||b.equals("polished_blackstone_wall");}
+    static boolean lamp(String b){return b.equals("sea_lantern")||b.equals("ochre_froglight");}
+    static boolean slab(String b){return b.equals("smooth_stone_slab")||b.equals("polished_blackstone_slab");}
+    static boolean head(String b){
+        return lamp(b)||slab(b)||b.equals("light_gray_concrete")||b.equals("polished_blackstone")||b.equals("iron_bars");
+    }
+    static String kind(ServerWorld w,BlockPos pos){
+        if(!w.isChunkLoaded(pos)||!w.isInBuildLimit(pos))return "";
+        var b=w.getBlockState(pos);
+        if(b.hasBlockEntity()||!b.getFluidState().isEmpty())return "";
+        var id=Registries.BLOCK.getId(b.getBlock());return id.getNamespace().equals("minecraft")?id.getPath():"";
+    }
+    static final int RANGE=96;
+    // Search only loaded palettes. A facade light has no matching bracket
+    // and post, so this never puts stone on arbitrary sea lanterns.
+    static Plan caps(ServerWorld w,BlockPos origin){
+        var work=new Plan();
+        int ox=origin.getX(),oy=origin.getY(),oz=origin.getZ();
+        for(int cx=(ox-RANGE)>>4;cx<=(ox+RANGE)>>4;cx++)for(int cz=(oz-RANGE)>>4;cz<=(oz+RANGE)>>4;cz++){
+            var chunk=w.getChunkManager().getWorldChunk(cx,cz);
+            if(chunk==null)continue;
+            var sections=chunk.getSectionArray();
+            for(int i=0;i<sections.length;i++){
+                var section=sections[i];
+                int bottom=chunk.sectionIndexToCoord(i)*16;
+                if(bottom>oy+RANGE||bottom+15<oy-RANGE||section.isEmpty()||
+                    !section.hasAny(b->b.isOf(net.minecraft.block.Blocks.SEA_LANTERN)))continue;
+                for(int y=0;y<16;y++)for(int x=0;x<16;x++)for(int z=0;z<16;z++){
+                    if(!section.getBlockState(x,y,z).isOf(net.minecraft.block.Blocks.SEA_LANTERN))continue;
+                    var bulb=new BlockPos((cx<<4)+x,bottom+y,(cz<<4)+z);
+                    if(!bulb.isWithinDistance(origin,RANGE)||!w.isInBuildLimit(bulb.up())||!w.getBlockState(bulb.up()).isAir())continue;
+                    if(streetHead(w,bulb))work.set(bulb.getX()-ox,bulb.getY()+1-oy,bulb.getZ()-oz,"smooth_stone_slab[type=bottom]");
+                }
+            }
+        }
+        return work;
+    }
+    private static boolean streetHead(ServerWorld w,BlockPos light){
+        for(Direction dir:Direction.Type.HORIZONTAL)for(int distance=1;distance<=3;distance++){
+            var top=light.offset(dir,distance);
+            String center=kind(w,top);
+            if(!center.equals("light_gray_concrete")&&!center.equals("polished_blackstone"))continue;
+            if(!pole(kind(w,top.down()))||!pole(kind(w,top.down(2))))continue;
+            var from=dir.getOpposite();
+            if(distance==1&&center.equals("polished_blackstone")&&slab(kind(w,top.offset(from,2))))return true;
+            if(!slab(kind(w,top.offset(from))))continue;
+            if(distance==2&&slab(kind(w,top.offset(from,3))))return true;
+            if(lamp(kind(w,top.offset(from,2)))&&lamp(kind(w,top.offset(from,3)))&&slab(kind(w,top.offset(from,4))))return true;
+        }
+        return false;
+    }
+    static void cut(ServerWorld w,Request req,Plan plan,Map<Long,BlockState> edits){
+        StreetLights.prune(plan);
+        var starts=new HashSet<BlockPos>();
+        plan.forEach((x,y,z,b)->{
+            if(y>=1&&y<=11){
+                var at=AutoWalk.at(req.origin(),req.rotation(),x,z).up(y);
+                if(edits.containsKey(at.asLong())&&w.getBlockState(at)==edits.get(at.asLong()))starts.add(at);
+            }
+        });
+        var seen=new HashSet<BlockPos>();
+        for(var start:starts){
+            if(seen.contains(start))continue;
+            String b=kind(w,start);
+            if(!pole(b)&&!head(b))continue;
+            var poleAt=start;
+            if(!pole(b)){
+                for(int d=0;d<=4;d++)for(Direction dir:Direction.Type.HORIZONTAL){
+                    var at=start.offset(dir,d);
+                    if(pole(kind(w,at))||pole(kind(w,at.down()))||pole(kind(w,at.down(2))))poleAt=at;
+                }
+            }
+            var base=new BlockPos(poleAt.getX(),req.origin().getY(),poleAt.getZ());
+            if(!pole(kind(w,base.up(2))))continue;
+            int h=2;
+            while(h<=9&&pole(kind(w,base.up(h))))h++;
+            if(h<4||h>9)continue;
+            var top=base.up(h);
+            for(Direction dir:Direction.Type.HORIZONTAL){
+                boolean match=false;
+                for(int id:new int[]{6,4,1,2,3,5,0}){
+                    var group=StreetLights.parts(0,0,dir.getOffsetX(),dir.getOffsetZ(),id,"polished_andesite");
+                    boolean ok=true;
+                    for(var a:group){
+                        if(a.y()==1||a.id().equals("smooth_stone_slab[type=bottom]"))continue;
+                        String expected=a.id().split("\\[",2)[0];
+                        if(!kind(w,base.add(a.x(),a.y(),a.z())).equals(expected)){ok=false;break;}
+                    }
+                    if(!ok)continue;
+                    for(var a:group){
+                        var pos=base.add(a.x(),a.y(),a.z());
+                        if(a.id().equals("smooth_stone_slab[type=bottom]")&&!kind(w,pos).equals("smooth_stone_slab"))continue;
+                        if(a.y()==1&&!kind(w,pos).equals(a.id())&&!edits.containsKey(pos.asLong()))continue;
+                        seen.add(pos);remove(w,req,plan,edits,pos);
+                    }
+                    match=true;break;
+                }
+                if(match)break;
+            }
+        }
+        // A legacy or manually capped head may differ from the current templates.
+        // Follow its remaining pieces only if the new road has removed the last support.
+        for(var start:starts)if(!seen.contains(start)&&head(kind(w,start)))loose(w,req,plan,edits,start,false);
+    }
+    static boolean loose(ServerWorld w,Request req,Plan p,Map<Long,BlockState> edits,BlockPos start,boolean manual){
+        var todo=new ArrayDeque<BlockPos>();var group=new HashSet<BlockPos>();
+        int bulbs=0,slabs=0;
+        if(!head(kind(w,start)))return false;
+        todo.add(start);
+        while(!todo.isEmpty()){
+            var pos=todo.removeFirst();if(!group.add(pos))continue;
+            if(group.size()>14||Math.abs(pos.getY()-start.getY())>2||Math.abs(pos.getX()-start.getX())>6||Math.abs(pos.getZ()-start.getZ())>6)return false;
+            String b=kind(w,pos);if(lamp(b))bulbs++;if(slab(b))slabs++;
+            for(var dir:Direction.values()){
+                var n=pos.offset(dir);if(group.contains(n))continue;
+                if(!w.isChunkLoaded(n)||!w.isInBuildLimit(n))return false;
+                String t=kind(w,n);
+                if(head(t))todo.add(n);
+                else if(!w.getBlockState(n).isAir()&&!(pole(t)&&edits.containsKey(n.asLong())&&!manual))return false;
+            }
+        }
+        if(bulbs==0||bulbs>4||slabs==0&&group.size()>2)return false;
+        for(var pos:group)remove(w,req,p,edits,pos);
+        return true;
+    }
+    static void remove(ServerWorld w,Request req,Plan p,Map<Long,BlockState> edits,BlockPos pos){
+        int dx=pos.getX()-req.origin().getX(),dz=pos.getZ()-req.origin().getZ();
+        int x=Plan.rx(dx,dz,-req.rotation()),z=Plan.rz(dx,dz,-req.rotation()),y=pos.getY()-req.origin().getY();
+        var state=w.getBlockState(pos);
+        if(state.isAir()||state.hasBlockEntity()||!state.getFluidState().isEmpty())return;
+        edits.putIfAbsent(pos.asLong(),state);
+        if(p.get(x,y,z).equals("air"))p.set(x,y,z,"cave_air");
+    }
+}
