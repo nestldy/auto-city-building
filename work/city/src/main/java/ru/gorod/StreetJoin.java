@@ -4,13 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
-import ru.gorod.RoadLinks.End;
+import ru.gorod.StreetEnds.End;
 
 /** Detect open road sections in world coordinates, including streets built before the journal existed. */
 final class StreetJoin {
     private static final int SNAP=3, MAX=25;
     private record Port(End at,Settings street){}
-    record Bridge(int shift,int distance,Settings other){}
+    record Bridge(int shift,int distance,Settings other,int cap){}
     record Side(Settings branch,RoadLinks.Link link){}
     private final World world;
     private final BlockPos origin;
@@ -72,6 +72,23 @@ final class StreetJoin {
         }
         return true;
     }
+    // A rounded tip is only one block wide. Verify the two kerbs, the
+    // widening surface and the full-width section before treating it as a road.
+    private int rounded(End e,int r){
+        if(!road(e,0,0)||!RoadCut.walk(get(e,-1,0))||!RoadCut.walk(get(e,1,0)))return 0;
+        for(int n=r+1;n>=2;n--){
+            boolean fits=true;
+            for(int j=1;j<=n&&fits;j++){
+                int edge=StreetEnds.roundedWidth(r,n,j);
+                for(int sign:new int[]{-1,1}){
+                    if(!road(e,sign*edge,-j)||!road(e,sign*Math.max(1,edge-1),-j)
+                       ||edge<r&&!RoadCut.walk(get(e,sign*(edge+1),-j))){fits=false;break;}
+                }
+            }
+            if(fits&&road(e,1-r,-n-1)&&road(e,r-1,-n-1))return n;
+        }
+        return 0;
+    }
     Bridge ahead(Settings s,End e){
         int rad=radius(s);
         for(int j=1;j<=MAX;j++){
@@ -79,10 +96,15 @@ final class StreetJoin {
             int seed=road(back,0,0)?0:road(back,1,0)?1:road(back,-1,0)?-1:road(back,2,0)?2:road(back,-2,0)?-2:99;
             if(seed==99)continue;
             var hit=port(back,seed);
-            if(hit==null)return null;
+            if(hit==null){
+                End tip=new End(back.x(seed,0),back.z(seed,0),back.r());
+                int n=rounded(tip,rad);
+                if(n==0||!open(e,j,rad,-seed))return null;
+                return new Bridge(-seed,j,s,n);
+            }
             int shift=Plan.rx(hit.at.x()-e.x(),hit.at.z()-e.z(),-e.r());
             if(Math.abs(shift)>SNAP||rad!=radius(hit.street)||!open(e,j,rad,shift))return null;
-            return new Bridge(shift,j,hit.street);
+            return new Bridge(shift,j,hit.street,0);
         }
         return null;
     }
@@ -98,6 +120,47 @@ final class StreetJoin {
         return origin.add(dx,0,dz);
     }
 
+    // Infer the phase in older worlds from six consecutive dashes/gaps,
+    // and from the first roadside pole. Leave ambiguous observations alone.
+    boolean phase(Settings s,Plan p){
+        if(s.mode!=1||s.special()||s.closed()||StreetEnds.junction(s)||s.edits.length>0)return false;
+        for(var e:StreetEnds.ends(s)){
+            var b=ahead(s,e);
+            if(b==null)continue;
+            int sign=NetworkFit.sign(e),tip=StreetEnds.atEnd(s,e,p)+sign*b.distance;
+            int r=radius(s),u=r-4;
+            if(u>=0&&s.marking!=2){
+                int first=b.cap>0?b.cap+1:4;
+                String paint=Buildings.palette(s)[15];
+                int found=-1;
+                for(int phase=0;phase<6;phase++){
+                    boolean matches=true;
+                    for(int i=first;i<first+6;i++){
+                        String id=get(e,u+b.shift,b.distance+i);
+                        boolean white=id.equals(paint);
+                        boolean predicted=Math.floorMod(phase+s.phaseDirection*(tip+sign*i),6)<3;
+                        if(white!=predicted||!white&&!RoadCut.asphalt(id)){matches=false;break;}
+                    }
+                    if(matches){found=phase;break;}
+                }
+                if(found>=0)s.stripePhase=found;
+            }
+            if(s.fixtures&&s.walk>0){
+                int offset=r+Math.min(s.walk,s.variant==5?4:s.grass==1?1:2);
+                for(int j=0;j<=s.spacing+4;j++)for(int side:new int[]{-1,1}){
+                    int x=b.shift+side*offset,z=b.distance+j;
+                    var pos=AutoWalk.at(origin,turn,e.x(x,z),e.z(x,z)).up(2);
+                    if(world.isChunkLoaded(pos)&&LampRepair.pole(RoadLinks.name(world.getBlockState(pos)))&&
+                       LampRepair.pole(RoadLinks.name(world.getBlockState(pos.up())))){
+                        s.lampPhase=Math.floorMod(tip+sign*j,s.spacing);return true;
+                    }
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
     // Only the terminal zebra of a straight segment is redundant. A junction
     // crossing starts further back and is left intact.
     boolean terminal(End e,int rad){
@@ -106,23 +169,26 @@ final class StreetJoin {
         return true;
     }
     void bridge(Plan p,Settings s,End e,Bridge b,boolean existing){
+        if(!existing)StreetEnds.open(p,s,e);
         int rad=radius(s),d=b.distance;
         End other=new End(e.x(b.shift,d),e.z(b.shift,d),(e.r()+2)&3);
-        boolean near=existing?terminal(e,rad):s.mode==1&&s.crosswalk&&
-            (s.bend==1||s.bend==2||s.bend==0&&(s.length>35||e.z()==0)||s.bend==4);
-        int start=near?-3:0,finish=d+(terminal(other,rad)?3:0);
+        int start=existing&&terminal(e,rad)?-3:0,finish=d+(b.cap>0?b.cap:terminal(other,rad)?3:0);
         int width=rad+Math.min(s.walk,b.other.walk);
-        var road=s.copy();road.mode=1;road.bend=0;road.length=d+8;
-        road.fixtures=road.trees=road.crosswalk=false;road.walk=width-rad;
-        var tiles=new Plan();Streets.generate(tiles,road);
+        var road=new Streets(p,s);
+        int along=StreetEnds.atEnd(s,e,p),sign=NetworkFit.sign(e);
         for(int j=start;j<=finish;j++){
             int center=Math.round((float)b.shift*Math.clamp(j,0,d)/d);
             int h=j<=0||j>=d?rad:width;
             for(int i=-h;i<=h;i++){
                 int x=e.x(i+center,j),z=e.z(i+center,j);
-                p.set(x,0,z,tiles.get(i,0,j+3));
-                if(road.divider==3&&i==0)p.set(x,1,z,"azalea_leaves[persistent=true]");
+                p.set(x,0,z,road.material(i,along+sign*j,false));
+                if(s.divider==3&&i==0)p.set(x,1,z,"azalea_leaves[persistent=true]");
             }
+            if(!existing&&j>0&&j<d&&s.fixtures&&width>rad&&Math.floorMod(along+sign*j-s.lampPhase,s.spacing)==0)
+                for(int side:new int[]{-1,1}){
+                    int u=center+side*Math.min(width,rad+(s.variant==5?4:s.grass==1?1:2));
+                    StreetLights.place(p,e.x(u,j),e.z(u,j),Plan.rx(-side,0,e.r()),Plan.rz(-side,0,e.r()),s.lamp,Buildings.palette(s)[14]);
+                }
         }
         p.note("Соединения дорог");
     }

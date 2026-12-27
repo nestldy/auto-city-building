@@ -85,7 +85,7 @@ final class Parts {
                     int bx=tx+Plan.rx(u,v,r)+(r==1?D-1:r==2?W-1:0);
                     int bz=tz+Plan.rz(u,v,r)+(r==2?D-1:r==3?W-1:0);
                     int hw=(g.dir()&1)==0?g.half()*W/w:g.half()*D/d;
-                    p.gates.add(new Plan.Gate(bx,bz,(g.dir()+r)&3,Math.clamp(hw,1,5),g.asphalt(),g.paint()));
+                    p.gates.add(new Plan.Gate(bx,bz,(g.dir()+r)&3,Math.clamp(hw,1,5),g.asphalt(),g.paint(),g.main()));
                 }
             }
             var voxels=new ArrayList<Voxel>();

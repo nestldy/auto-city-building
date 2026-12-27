@@ -105,7 +105,7 @@ final class CityLog {
         var state=world.getBlockState(pos);
         for(var e:current)if(e.contains(pos)){
             Build b=load(e);
-            for(int i=0;i<b.pos.length;i++)if(b.pos[i]==pos.asLong()&&b.present(i)&&b.after[i]==state)return b;
+            for(int i=0;i<b.pos.length;i++)if(b.pos[i]==pos.asLong()&&b.present(i)&&Clearance.unchanged(state,b.after[i]))return b;
         }
         return null;
     }
@@ -116,7 +116,7 @@ final class CityLog {
             l=Math.min(l,a.getX());r=Math.max(r,a.getX());n=Math.min(n,a.getZ());f=Math.max(f,a.getZ());
         }
         var result=new ArrayList<Build>();
-        for(var e:current)if(e.id!=req.target()&&e.road&&!e.imported&&BlockPos.unpackLongY(e.site)==req.origin().getY()
+        for(var e:current)if(e.id!=req.target()&&(e.road||e.title.equals("Квартал")||e.icon>=Transport.icon(3,0)&&e.icon<=Transport.icon(3,1))&&!e.imported&&BlockPos.unpackLongY(e.site)==req.origin().getY()
                        &&e.overlaps(l-36,n-36,r+36,f+36))result.add(load(e));
         return result;
     }
@@ -134,7 +134,7 @@ final class CityLog {
             for(int j=0;j<b.pos.length;j++){
                 if(b.removed.contains(b.pos[j]))continue;
                 var a=BlockPos.fromLong(b.pos[j]);
-                if(world.isChunkLoaded(a)&&world.getBlockState(a)==b.after[j])
+                if(world.isChunkLoaded(a)&&Clearance.unchanged(world.getBlockState(a),b.after[j]))
                     protectedColumns.add(a.withY(0).asLong());
             }
         }

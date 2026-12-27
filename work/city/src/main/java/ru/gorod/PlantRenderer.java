@@ -11,7 +11,7 @@ import net.minecraft.util.math.RotationAxis;
 
 /** Interpolate server progress rather than advancing while the integrated server is paused. */
 final class PlantRenderer implements Equipment.Mesh {
-    static PlantRenderer current;
+    static final java.util.Map<Long,PlantRenderer> jobs=new java.util.HashMap<>();
     final PlantPacket info;
     final Object world;
     float start,goal;
@@ -24,16 +24,17 @@ final class PlantRenderer implements Equipment.Mesh {
     }
     static void init(){
         ClientPlayNetworking.registerGlobalReceiver(PlantPacket.ID,(packet,ctx)->{
-            if(packet.time()<0){if(current!=null&&current.info.job()==packet.job())current=null;return;}
-            if(packet.plant()!=null)current=new PlantRenderer(packet);
-            if(current!=null&&current.info.job()==packet.job()){
+            if(packet.time()<0){jobs.remove(packet.job());return;}
+            if(packet.plant()!=null)jobs.put(packet.job(),new PlantRenderer(packet));
+            var current=jobs.get(packet.job());
+            if(current!=null){
                 current.start=current.time();current.goal=packet.time();current.last=System.nanoTime();
             }
         });
-        WorldRenderEvents.AFTER_ENTITIES.register(ctx->{if(current!=null)current.render(ctx);});
+        WorldRenderEvents.AFTER_ENTITIES.register(ctx->jobs.values().forEach(job->job.render(ctx)));
     }
     static void check(MinecraftClient c){
-        if(current!=null&&(current.world!=c.world||!c.isPaused()&&System.nanoTime()-current.last>15_000_000_000L))current=null;
+        jobs.values().removeIf(job->job.world!=c.world||!c.isPaused()&&System.nanoTime()-job.last>15_000_000_000L);
     }
     float time(){return Plant.lerp(start,goal,Plant.sat((System.nanoTime()-last)/50_000_000f));}
     void render(WorldRenderContext ctx){

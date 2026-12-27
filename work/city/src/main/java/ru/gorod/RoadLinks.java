@@ -1,6 +1,7 @@
 package ru.gorod;
 
 import java.util.*;
+import ru.gorod.StreetEnds.End;
 import net.minecraft.block.BlockState;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.math.BlockPos;
@@ -8,43 +9,8 @@ import net.minecraft.world.World;
 
 /** At each loose end the working axes point along a prospective branch into the main road. */
 final class RoadLinks {
-    record End(int x,int z,int r){
-        int x(int u,int v){return x+Plan.rx(u,v,r);}
-        int z(int u,int v){return z+Plan.rz(u,v,r);}
-    }
     record Link(End end,int center,Settings through){}
-    static List<End> ends(Settings s){
-        if(s.edits.length>0)return List.of();
-        if(s.mode==2){
-            int width=Streets.width(s),margin=width/2-s.walk+7;
-            int pitchX=Math.min(s.width,27)+2*s.setbackX()+width;
-            int pitchZ=Math.min(s.depth,25)+2*s.setbackZ()+width;
-            var out=new ArrayList<End>();
-            for(int i=-1;i<=1;i++){
-                out.add(new End(i*pitchX,0,2));out.add(new End(i*pitchX,2*(margin+pitchZ),0));
-                out.add(new End(-pitchX-margin,margin+(i+1)*pitchZ,1));
-                out.add(new End(pitchX+margin,margin+(i+1)*pitchZ,3));
-            }
-            return out;
-        }
-        if(s.mode!=1)return List.of();
-        if(s.bend==1||s.bend==2){
-            int n=Streets.length(s)-Streets.width(s)/2-1;
-            return List.of(new End(0,0,2),new End(s.bend==1?n:-n,n,s.bend==1?3:1));
-        }
-        if(s.bend==3||s.bend==5){
-            int len=Streets.length(s),mid=len/2;
-            var result=new ArrayList<>(List.of(new End(0,0,2),new End(-mid,mid,1),new End(len-1-mid,mid,3)));
-            if(s.bend==3)result.add(new End(0,len-1,0));
-            return result;
-        }
-        if(s.bend==0)return List.of(new End(0,0,2),new End(0,s.length-1,0));
-        if(s.bend!=4||s.route.length<2)return List.of();
-        int[] a=s.route;int i=a.length-2;
-        return List.of(new End(0,0,direction(-a[0],-a[1])),
-            new End(a[i],a[i+1],direction(a[i]-(i>0?a[i-2]:0),a[i+1]-(i>0?a[i-1]:0))));
-    }
-    static int direction(int x,int z){return Math.abs(x)>Math.abs(z)?x<0?1:3:z<0?2:0;}
+    static List<End> ends(Settings s){return StreetEnds.ends(s);}
     static String name(BlockState b){return Registries.BLOCK.getId(b.getBlock()).getPath();}
     static boolean marking(String b){return RoadCut.paint(b);}
     static boolean walk(String b){return b.equals("smooth_stone")||b.equals("polished_andesite")||b.equals("bricks")||b.equals("stone_bricks")||b.equals("moss_block");}
@@ -133,7 +99,7 @@ final class RoadLinks {
             int X=e.x(x,c+z),Z=e.z(x,c+z);
             if(Math.abs(x)>u+7||Math.abs(X)>510||Math.abs(Z)>510)return;
             if((s.mode==2||s.bend==3||s.bend==5)&&z+c<0)return;
-            p.set(X,y,Z,Plan.turn(b,e.r));
+            p.set(X,y,Z,Plan.turn(b,e.r()));
         });
         p.note("Т-образные примыкания");
     }

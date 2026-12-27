@@ -1,7 +1,6 @@
 package ru.gorod;
 
-/** Approaches and the opposite abutment share the ground level. The grade
- * never exceeds one block per step, including the ascending vanilla rails. */
+/** Both approaches end at grade. The same profile paints a road and its bridge. */
 final class Bridges {
     static void make(Plan p,Settings s){
         int kind=s.variant,len=s.length,half=Transport.width(s)/2;
@@ -14,10 +13,10 @@ final class Bridges {
         String post=wood?"spruce_fence":kind==3?"red_concrete":"polished_andesite";
         String beam=kind==3?"red_concrete":wood?"spruce_planks":"smooth_stone";
         int reach=(s.tracks-1)*3;
+        var deck=s.copy();deck.network=0;deck.variant=s.bridgeStyle;
+        var profile=new Streets(p,deck);
         for(int z=0;z<len;z++){
             int t=Math.min(z,len-1-z),y=Math.min(rise,t*rise/ramp);
-            int next=Math.min(rise,(t+1)*rise/ramp);
-            boolean sloped=next>y;
             int local=z-ramp,part=(int)Math.round(local*count/(double)run);
             int delta=Math.abs(local-(int)Math.round(part*run/(double)count));
             double fraction=Math.min(1,2.0*delta*count/run);
@@ -26,15 +25,14 @@ final class Bridges {
             for(int x=-half;x<=half;x++){
                 int a=Math.abs(x);
                 String tile=m[12];
-                if(highway&&a<=s.lanes*2)tile=a==s.lanes*2?m[15]:a==0&&s.lanes%2==0?"yellow_concrete":
-                    (s.lanes*2-a)%4==0&&z%6<3?m[15]:m[13];
-                if(rail&&a<=reach+2)tile=z%2==0?"dark_oak_planks":"cobblestone";
-                if(a==half)tile=beam;
+                if(highway)tile=profile.material(x,z,false);
+                if(rail&&a<=reach+2)tile=Railway.bed(x+reach,z,"cobblestone");
+                if(a==half&&!highway)tile=beam;
                 p.set(x,y,z,tile);
                 if(y>0)p.set(x,y-1,z,beam);
                 if(t<ramp&&y>1&&(a==half||t%4==0))p.fill(x,0,z,x,y-2,z,stone);
-                if(rail&&a<=reach&&(x+reach)%6==0)
-                    p.set(x,y+1,z,"rail[shape="+(sloped?z<ramp?"ascending_south":"ascending_north":"north_south")+"]");
+                if(rail&&a<=reach+1&&Railway.steel(x+reach))
+                    p.set(x,y+1,z,Railway.STEEL);
                 if(t>=ramp&&(kind==0||kind==2)){
                     int arch=(int)Math.round((rise-2)*(1-Math.sqrt(Math.max(0,1-Math.pow(1-fraction,2)))));
                     if(arch>=1)p.fill(x,rise-1-arch,z,x,rise-2,z,stone);
@@ -47,7 +45,7 @@ final class Bridges {
                 p.set(x,y+1,z,wood?"spruce_fence[north=true,south=true]":"iron_bars[north=true,south=true]");
                 if(t%6==0){
                     p.set(x,y+1,z,post);
-                    p.set(x,y+2,z,s.fixtures&&t%12==0?"sea_lantern":wood?"spruce_slab":"stone_brick_slab");
+                    p.set(x,y+2,z,!highway&&s.fixtures&&t%12==0?"sea_lantern":wood?"spruce_slab":"stone_brick_slab");
                 }
                 if(kind==1||kind==4){
                     int tower=kind==1?13:8;
@@ -88,6 +86,17 @@ final class Bridges {
                     p.set(side*(half-i),top-6+i,z,"stone_bricks");
             }
             p.note("Пилоны",2);
+        }
+        if(highway&&s.fixtures)for(int z=0;z<len;z++){
+            if(Math.floorMod(z-s.lampPhase,s.spacing)!=0)continue;
+            int y=Math.min(rise,Math.min(z,len-1-z)*rise/ramp);
+            for(int side:new int[]{-1,1}){
+                int x=side*(half-s.walk+Math.min(s.walk,s.bridgeStyle==5?4:s.grass==1?1:2));
+                if(kind==1&&Math.min(Math.abs(z-ramp),Math.abs(z-far))<2)continue;
+                for(var b:StreetLights.parts(x,z,-side,0,s.lamp,m[14]))
+                    p.set(b.x(),y+b.y(),b.z(),b.id());
+                p.note("Фонари");
+            }
         }
         p.note("Пролёты",count);
     }

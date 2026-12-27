@@ -52,10 +52,11 @@ public final class Streets {
 
     private Transport network;
     private Spaces path;
+    private Plan specimen;
     static void walkway(Plan p,Settings s,Spaces a){
         Streets street=new Streets(p,s);street.path=a;street.route();
     }
-    private Streets(Plan plan, Settings s) {
+    Streets(Plan plan, Settings s) {
         this.plan = plan;
         this.s = s;
         this.random = new Random(s.seed);
@@ -68,11 +69,12 @@ public final class Streets {
     }
 
     /** Signed distance from the road centre, distance travelled, and zebra position. */
-    private String material(int across, int along, boolean zebra) {
+    String material(int across, int along, boolean zebra) {
+        along=s.stripePhase+s.phaseDirection*along;
         int d = Math.abs(across);
         if (d>road){
             int edge=d-road;
-            if(s.mode==1&&s.variant==5&&s.walk>=4&&edge<=2)return edge==2&&along%5==1?"white_concrete":"red_terracotta";
+            if(s.mode==1&&s.variant==5&&s.walk>=4&&edge<=2)return edge==2&&Math.floorMod(along,5)==1?"white_concrete":"red_terracotta";
             if(s.mode==1&&s.variant==4&&zebra&&edge<=2)return "polished_granite";
             if(edge<=s.grass)return "moss_block";
             if(s.sidewalk==3&&edge==s.grass+1)return KERB;
@@ -104,8 +106,7 @@ public final class Streets {
                 pave(x,z,x,z,end>=1&&end<=3);
         }
         if(s.mode==1)Transport.streetDetail(plan,s,road,half);
-        straightFurniture(true, 0, s.crosswalk ? 5 : 2,
-                s.length - 1 - (s.crosswalk && s.length > 35 ? 5 : 2));
+        straightFurniture(true, 0, 0, s.length - 1);
     }
 
     /**
@@ -136,8 +137,7 @@ public final class Streets {
         for (int side : new int[]{-1, 1}) {
             int r = radius + side * offset;
             double arc = r * Math.PI / 2;
-            int margin = s.crosswalk ? 5 : 2;
-            furnish(margin, 2 * lead + arc - margin, side, (t, lamp) -> {
+            furnish(0, 2 * lead + arc, side, (t, lamp) -> {
                 if (t <= lead) {
                     fixture(-turn * side * offset, (int)Math.round(t), turn * side, 0, lamp);
                 } else if (t >= lead + arc) {
@@ -164,7 +164,18 @@ public final class Streets {
         var points=new java.util.ArrayList<Point>();
         points.add(new Point(0,0));
         int[] data=s.route;
-        if(data.length<2){
+        boolean loop=s.closed();
+        if(loop&&s.loop==2){
+            int r=data.length<2?Math.max(s.radius,half+8):(int)Math.round(Math.hypot(data[0],data[1]));
+            if(r<half+3||r>85)throw new IllegalArgumentException("Для круга нужен радиус от "+(half+3)+" до 85 блоков.");
+            int n=(int)Math.ceil(Math.PI*r);
+            for(int i=0;i<n;i++)points.add(new Point(r*Math.cos(2*Math.PI*i/n),r*Math.sin(2*Math.PI*i/n)));
+            points.removeFirst();points.add(points.getFirst());
+            data=new int[0];
+        }else if(loop&&data.length==0){
+            int span=Math.max(2*half+12,Math.min(96,s.length));
+            data=new int[]{0,span,span,span,span,0};
+        }else if(data.length<2){
             int span=s.ribbon()?s.depth:length(s);
             data=new int[]{0,span/2,span/2,span,span/2,span+span/3};
         }
@@ -180,9 +191,21 @@ public final class Streets {
             z0=Math.min(z0,z-bound);z1=Math.max(z1,z+bound);
             points.add(p);
         }
+        if(loop&&s.loop==1){
+            if(points.getLast().dist(points.getFirst())<2){
+                var last=points.removeLast();
+                raw-=points.getLast().dist(last);
+            }
+            if(points.size()<3)throw new IllegalArgumentException("Для кольца укажи минимум три точки.");
+            raw+=points.getLast().dist(points.getFirst());
+            var mid=points.getFirst().to(points.getLast(),.5);
+            points.addFirst(mid);points.add(mid);
+        }
         if(raw>540)throw new IllegalArgumentException("Маршрут длиннее 540 блоков");
         if(points.size()<2)throw new IllegalArgumentException("Нужна вторая точка");
         var samples=new java.util.ArrayList<Point>();
+        if(loop&&s.loop==2)samples.addAll(points);
+        else{
         samples.add(points.getFirst());
         for(int i=1;i<points.size()-1;i++){
             Point prev=points.get(i-1),q=points.get(i),next=points.get(i+1);
@@ -195,7 +218,16 @@ public final class Streets {
             }
         }
         samples.add(points.getLast());
-        for(Point a:samples)plan.spine.add(new double[]{a.x,a.z});
+        }
+        if(!loop&&network==null&&path==null){
+            // Flatten the last few metres at either end while preserving both anchor points.
+            squareEnds(samples);
+        }
+        for(Point a:samples){
+            plan.spine.add(new double[]{a.x,a.z});
+            x0=Math.min(x0,(int)Math.floor(a.x)-bound);x1=Math.max(x1,(int)Math.ceil(a.x)+bound);
+            z0=Math.min(z0,(int)Math.floor(a.z)-bound);z1=Math.max(z1,(int)Math.ceil(a.z)+bound);
+        }
         var chain=new java.util.ArrayList<Section>();
         double total=0;
         for(int i=1;i<samples.size();i++){
@@ -217,14 +249,14 @@ public final class Streets {
             for(int z=minZ;z<=maxZ;z++)for(int x=minX;x<=maxX;x++){
                 double dx=x-line.a.x,dz=z-line.a.z;
                 double t=line.nx*dz-line.nz*dx;
-                if((line==chain.getFirst()&&t<-.49)||(line==chain.getLast()&&t>line.len+.49))continue;
+                if(!loop&&((line==chain.getFirst()&&t<-.49)||(line==chain.getLast()&&t>line.len+.49)))continue;
                 double d=dx*line.nx+dz*line.nz;
                 double l=Math.clamp(t,0.0,line.len);
                 double distance=d*d+(t-l)*(t-l);
                 if(distance>=(path!=null&&half==0?.50001:(half+.5)*(half+.5)))continue;
                 int index=x-x0+(z-z0)*w;
                 if(index<0||index>=area)continue;
-                if(near[index]<Float.MAX_VALUE&&Math.abs(line.t+l-along[index])>4*half+5
+                if(near[index]<Float.MAX_VALUE&&Math.abs(line.t+l-along[index])>4*half+5&&(!loop||Math.abs(line.t+l-along[index])<total-4*half-5)
                         &&distance<(road+.5)*(road+.5)&&near[index]<(road+.5)*(road+.5))crossing[index]=true;
                 if(near[index]<=distance)continue;
                 near[index]=(float)distance;
@@ -238,8 +270,8 @@ public final class Streets {
             else if(path!=null)path.surface(u,v,Math.round(dist[i]),Math.round(along[i]));
             else if(crossing[i])plan.set(u,0,v,ASPHALT);
             else{
-                double e=Math.min(along[i],total-along[i]);
-                pave(u,v,Math.round(dist[i]),Math.round(along[i]),e>=.5&&e<3.5);
+                int progress=loop?(int)Math.round(along[i]*6*Math.round(total/6)/total):Math.round(along[i]);
+                pave(u,v,Math.round(dist[i]),progress,false);
             }
         }
         if(network!=null)return;
@@ -257,8 +289,27 @@ public final class Streets {
             }
             return;
         }
-        double margin=s.crosswalk?5:2;
-        for(int side:new int[]{-1,1})furnish(margin,total-margin,side,(t,lamp)->{
+        if(loop&&s.loop==2){
+            int radius=(int)Math.round(points.getFirst().x);
+            for(int side:new int[]{-1,1}){
+                int r=radius+side*offset;
+                int count=Math.max(1,(int)Math.round(2*Math.PI*r/s.spacing));
+                for(int k=0;k<count*2&&s.walk>0;k++){
+                    boolean lamp=k%2==0;
+                    if(lamp?!s.fixtures:!s.trees||r<5||s.spacing<7)continue;
+                    double a=Math.PI*k/count;
+                    int x=(int)Math.round(r*Math.cos(a)),z=(int)Math.round(r*Math.sin(a));
+                    boolean ew=Math.abs(x)>Math.abs(z);
+                    fixture(x,z,ew?-side*Integer.signum(x):0,ew?0:-side*Integer.signum(z),lamp);
+                }
+            }
+            return;
+        }
+        if(loop){
+            if(s.walk>0)for(int side:new int[]{-1,1})loopFurniture(chain,side);
+            return;
+        }
+        for(int side:new int[]{-1,1})furnish(0,total,side,(t,lamp)->{
             for(Section line:chain)if(line.t+line.len>=t){
                 Point u=line.a.to(line.b,(t-line.t)/line.len);
                 int x=(int)Math.round(u.x+line.nx*offset*side);
@@ -268,6 +319,65 @@ public final class Streets {
                 break;
             }
         });
+    }
+
+    // Walk the actual inner and outer kerbs. Their perimeters are different,
+    // so the last interval back to the first pole has to be fitted on each side.
+    private void loopFurniture(java.util.List<Section> chain,int side){
+        var ring=new java.util.ArrayList<Point>();
+        var distances=new double[chain.size()+1];
+        for(int i=0;i<chain.size();i++){
+            var a=chain.get(i);var prev=chain.get(Math.floorMod(i-1,chain.size()));
+            double x=a.nx+prev.nx,z=a.nz+prev.nz;
+            double scale=side*offset/Math.max(.001,Math.hypot(x,z));
+            ring.add(new Point(a.a.x+x*scale,a.a.z+z*scale));
+        }
+        ring.add(ring.getFirst());
+        for(int i=1;i<ring.size();i++)distances[i]=distances[i-1]+ring.get(i-1).dist(ring.get(i));
+        double length=distances[chain.size()];
+        if(length<3)return;
+        int n=Math.max(1,(int)Math.round(length/(s.fixtures?s.spacing:s.planting)));
+        for(int k=0;k<2*n;k++){
+            boolean lamp=k%2==0;
+            if(lamp?!s.fixtures:!s.trees||s.fixtures&&length/n<7)continue;
+            double t=k*length/(2*n);
+            int i=0;while(i+1<chain.size()&&distances[i+1]<=t)i++;
+            var u=ring.get(i).to(ring.get(i+1),(t-distances[i])/Math.max(.001,distances[i+1]-distances[i]));
+            var a=chain.get(i);boolean vert=Math.abs(a.nx)>Math.abs(a.nz);
+            fixture((int)Math.round(u.x),(int)Math.round(u.z),vert?-(int)Math.signum(a.nx)*side:0,vert?0:-(int)Math.signum(a.nz)*side,lamp);
+        }
+    }
+
+    // Give each diagonal a flat lead as long as the removable cap. Compute both
+    // tangents from the unmodified line, even on a single short diagonal.
+    private void squareEnds(java.util.ArrayList<Point> path){
+        if(path.size()<2)return;
+        var ends=StreetEnds.ends(s);
+        if(ends.size()!=2)return;
+        var raw=new java.util.ArrayList<>(path);
+        path.clear();path.add(raw.getFirst());
+        for(int i=1;i<raw.size();i++){
+            var a=raw.get(i-1);var b=raw.get(i);
+            boolean start=i==1,finish=i==raw.size()-1;
+            double len=a.dist(b),dx=b.x-a.x,dz=b.z-a.z;
+            if((!start&&!finish)||Math.abs(dx)<.01||Math.abs(dz)<.01||len<4){
+                path.add(b);continue;
+            }
+            int tx=Math.abs(dx)>Math.abs(dz)?(int)Math.signum(dx):0,tz=tx==0?(int)Math.signum(dz):0;
+            int first=start?StreetEnds.depth(s,ends.getFirst()):0,last=finish?StreetEnds.depth(s,ends.getLast()):0;
+            Point l=new Point(a.x+first*tx,a.z+first*tz),r=new Point(b.x-last*tx,b.z-last*tz);
+            if(start)path.add(l);
+            double reach=Math.min(l.dist(r)*.33,Math.max(4,half*1.6));
+            Point left=new Point(l.x+reach*(start?tx:dx/len),l.z+reach*(start?tz:dz/len));
+            Point right=new Point(r.x-reach*(finish?tx:dx/len),r.z-reach*(finish?tz:dz/len));
+            int steps=Math.max(4,(int)Math.ceil(l.dist(r)/2));
+            for(int j=1;j<steps;j++){
+                double t=(double)j/steps;
+                var m=left.to(right,t);
+                path.add(l.to(left,t).to(m,t).to(m.to(right.to(r,t),t),t));
+            }
+            path.add(r);if(finish)path.add(b);
+        }
     }
 
     /** Merge a new straight avenue with a previously placed perpendicular road. */
@@ -307,8 +417,8 @@ public final class Streets {
 
     /** A single junction or a grid of nine junctions with four independent plots. */
     private void grid(boolean district) {
-        int lotWidth = Math.min(s.width, 27) + 2*s.setbackX();
-        int lotDepth = Math.min(s.depth, 25) + 2*s.setbackZ();
+        int lotWidth = s.width + 2*s.setbackX();
+        int lotDepth = s.depth + 2*s.setbackZ();
         int pitchX = lotWidth + width(s);
         int pitchZ = lotDepth + width(s);
         int approach = district ? road + 7 : length(s) / 2;
@@ -360,18 +470,21 @@ public final class Streets {
     private void signals(int x,int z){
         for(int i=0;i<4;i++){
             if(s.mode==1&&s.bend==5&&i==0)continue;
-            int u=x+Plan.rx(road+1,road+4,i),v=z+Plan.rz(road+1,road+4,i);
-            if(plan.get(u,0,v).equals("air"))continue;
-            plan.fill(u,1,v,u,5,v,"polished_blackstone_wall");
-            int a=u+Plan.rx(-1,0,i),b=v+Plan.rz(-1,0,i);
-            plan.set(a,5,b,"black_concrete");
-            for(int j=0;j<3;j++){
-                plan.set(a,4-j,b,"black_concrete");
-                int X=a+Plan.rx(0,1,i),Z=b+Plan.rz(0,1,i);
-                plan.set(X,4-j,Z,j==0?"red_concrete":j==1?"yellow_concrete":"lime_concrete");
-            }
-            plan.note("Светофоры");
+            signal(x,z,i);
         }
+    }
+    void signal(int x,int z,int i){
+        int u=x+Plan.rx(road+1,road+4,i),v=z+Plan.rz(road+1,road+4,i);
+        if(plan.get(u,0,v).equals("air"))return;
+        plan.fill(u,1,v,u,5,v,"polished_blackstone_wall");
+        int a=u+Plan.rx(-1,0,i),b=v+Plan.rz(-1,0,i);
+        plan.set(a,5,b,"black_concrete");
+        for(int j=0;j<3;j++){
+            plan.set(a,4-j,b,"black_concrete");
+            int X=a+Plan.rx(0,1,i),Z=b+Plan.rz(0,1,i);
+            plan.set(X,4-j,Z,j==0?"red_concrete":j==1?"yellow_concrete":"lime_concrete");
+        }
+        plan.note("Светофоры");
     }
     private void alongAxis(boolean vertical, int axis, int[] nodes, int min, int max) {
         int start = min + 1;
@@ -387,11 +500,14 @@ public final class Streets {
 
     private void furnish(double low, double high, int side, Slot slot) {
         if(s.walk==0||high<low)return;
-        if(s.fixtures)for(double p=low;p<=high;p+=s.spacing)slot.place(p,true);
+        boolean align=s.mode==1&&(s.bend==0||s.bend==4&&!s.closed()||s.bend==1||s.bend==2);
+        double first=align?low+Math.floorMod(s.lampPhase-(int)low,s.spacing):low;
+        if(s.fixtures)for(double p=first;p<=high;p+=s.spacing)slot.place(p,true);
         if(s.trees){
-            double p=low+(s.fixtures?Math.min(s.spacing/2.0,s.planting/2.0):0);
+            if(s.mode==2&&s.nature!=0)return;
+            double p=(s.fixtures?first:low)+(s.fixtures?Math.min(s.spacing/2.0,s.planting/2.0):0);
             for(;p<=high;p+=s.planting){
-                double near=Math.abs(Math.IEEEremainder(p-low,s.spacing));
+                double near=Math.abs(Math.IEEEremainder(p-first,s.spacing));
                 if(s.fixtures&&near<2.1)continue;
                 slot.place(p,false);
             }
@@ -406,6 +522,19 @@ public final class Streets {
                 if (vertical) fixture(outer, t, -side, 0, lamp);
                 else fixture(t, outer, 0, -side, lamp);
             });
+            if(s.mode==2&&s.trees&&s.nature!=0){
+                if(specimen==null)specimen=Frontage.plant(s,13);
+                int reach=Math.max(specimen.maxX()-specimen.minX(),specimen.maxZ()-specimen.minZ())+1;
+                int step=Math.max(s.planting,reach+3);
+                if(s.fixtures)step=(step+s.spacing-1)/s.spacing*s.spacing;
+                int margin=Math.max(reach/2+1,s.fixtures?s.spacing/2:0);
+                for(int t=start+margin;t<=end-reach/2-1;t+=step){
+                    int across=axis+side*(road+1+s.walk/2);
+                    int x=(vertical?across:t)-(specimen.minX()+specimen.maxX())/2;
+                    int z=(vertical?t:across)-(specimen.minZ()+specimen.maxZ())/2;
+                    StreetLights.tree(plan,x,z,specimen);
+                }
+            }
         }
     }
 
@@ -472,7 +601,7 @@ public final class Streets {
             Settings local=s.copy();local.rowCount=1;local.edits=new int[0];local.court=0;local.design=0;local.seed+=index*34993;
             boolean outdoors=use==1||use==2||use==8||use==9||use==12||use==14||use==15||use>=19&&use<22;
             local.mode=outdoors?4:3;
-            int marginX=s.setbackX()-4,marginZ=s.setbackZ()-4;
+            int marginX=outdoors?0:1,marginZ=outdoors?0:1;
             if(use==22)Designs.select(local,s.services[index],s.frontVariants[index]);
             local.clearX=local.clearZ=0;
             local.width=w-2*marginX;local.depth=d-2*marginZ;
@@ -516,8 +645,8 @@ public final class Streets {
         Random lotSeed = new Random(s.seed ^ (0x9E3779B97F4A7C15L * (index + 1)));
         Settings house = s.copy();
         house.mode = 0;house.clearX=house.clearZ=0;
-        house.width = Math.max(15, w - 2*s.setbackX() - (index == 0 ? 0 : 2 * lotSeed.nextInt(3)));
-        house.depth = Math.max(13, d - 2*s.setbackZ() - (index == 0 ? 0 : 2 * lotSeed.nextInt(3)));
+        house.width = Math.clamp(w-2*s.setbackX()+2*s.growX(),15,51);
+        house.depth = Math.clamp(d-2*s.setbackZ()+2*s.growZ()+(s.yard(index)==0&&s.hasYards()?12:0),13,45);
         house.floors = Math.min(s.floors, 12);
         if (index > 0) {
             house.seed = lotSeed.nextInt();

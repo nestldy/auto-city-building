@@ -115,7 +115,7 @@ class Civic {
                     if(s.detail>1)at(x,3,z,Garden.FLOWER);
                 }
             }
-            if(id==0||id==1||id==11||id==16||id==23){
+            if(id==11||id==23){
                 box(m-2,1,z+2,m+1,1,z+2,trim);at(m-2,2,z+2,"black_stained_glass_pane[east=true,west=true]");
                 p.note("Стойка регистрации");
             }
@@ -174,7 +174,7 @@ class Civic {
             }
         }
         if(s.interior){
-            rooms(f,l,r,b);
+            if(!PublicRooms.build(this,s,f,l,r,b))rooms(f,l,r,b);
             p.note("Этажи с обстановкой");
         }
     }
@@ -330,8 +330,11 @@ class Civic {
         int b=back(0);
         for(int x=0;x<w;x++){
             box(x,0,b+2,x,0,b+3,paving);
-            for(int z:new int[]{b+4,b+6})at(x,1,z,"rail[shape=east_west]");
-            at(x,1,b+5,"spruce_slab");
+            for(int z=b+3;z<=b+7;z++){
+                at(x,0,z,Railway.bed(z-b-5,x,"gravel"));
+                if(Railway.steel(z-b-5))at(x,1,z,Railway.STEEL);
+            }
+            at(x,1,b+2,"yellow_concrete");
             if(x%6==2)box(x,1,b+1,x,4,b+1,trim);
             box(x,5,b+1,x,5,b+3,x%4==0?trim:glass);
         }

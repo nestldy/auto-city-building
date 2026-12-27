@@ -379,14 +379,23 @@ final class EditorScreen extends Screen {
         button("Двор   /   "+Designs.COURTS[s.court]+"   ›",x,y,span,20,0,()->chooser=1);y+=25;
         button("Настроить секции   ›",x,y,span,20,1,()->tab=1);
     }
-    private boolean gallery;
+    private boolean gallery,planting;
+    private void planting(Settings s,int x,int y,int span){
+        button(s.trees?"Вкл.":"Выкл.",x,y,42,19,s.trees?1:0,()->{s.trees=!s.trees;rebuild();});
+        String title=s.nature==0?"Деревья и клумбы":Catalog.NATURE[s.nature-1].name();
+        button(crop(title,span-63)+"  ›",x+45,y,span-45,19,1,()->{
+            planting=gallery=true;forestGroup=s.nature<=Forest.START?3:4;forestPage=forestGroup==3?0:(s.nature-1-Forest.START)/PAGE_TREES;
+        });
+    }
     private static int forestGroup=4,forestPage;
     private static final int PAGE_TREES=32;
     private int[] treeList(){
+        if(planting&&forestGroup<4)return java.util.stream.IntStream.range(-Forest.START,0).toArray();
         return java.util.stream.IntStream.range(0,Forest.COUNT)
             .filter(i->forestGroup==4||Forest.model(i).group()==forestGroup).toArray();
     }
     private void showTrees(){
+        planting=false;if(forestGroup<4)forestGroup=4;
         if(layout==null&&Forest.active(settings)){
             int id=settings.space-Forest.START;
             if(forestGroup!=4&&forestGroup!=Forest.model(id).group())forestGroup=4;
@@ -400,6 +409,9 @@ final class EditorScreen extends Screen {
     }
     private void chooseTree(int id){
         gallery=false;
+        if(planting){
+            settings.nature=Forest.START+id+1;settings.trees=true;planting=false;rebuild();return;
+        }
         if(layout!=null){
             layout.addMode=8;layout.page=id/layout.perPage();layout.choose(id);return;
         }
@@ -411,8 +423,12 @@ final class EditorScreen extends Screen {
         int width=Math.min(w-32,848),height=Math.min(h-22,510);
         int x=(w-width)/2,y=(h-height)/2;
         rect(x-1,y-1,width+2,height+2,ON);rect(x,y,width,height,PANEL);
-        text("ДЕРЕВЬЯ    /    EXSILIT",x+13,y+12,MINT);
-        button("×",x+width-30,y+5,23,20,0,()->gallery=false);
+        text(planting?"ОЗЕЛЕНЕНИЕ":"ДЕРЕВЬЯ    /    EXSILIT",x+13,y+12,MINT);
+        if(planting){
+            button("Деревья и клумбы",x+130,y+5,126,20,forestGroup==3?1:0,()->{forestGroup=3;forestPage=0;});
+            button("Как в стиле",x+260,y+5,93,20,0,()->{gallery=planting=false;settings.nature=0;settings.trees=true;rebuild();});
+        }
+        button("×",x+width-30,y+5,23,20,0,()->gallery=planting=false);
         int unit=(width-22)/6;
         for(int i=0;i<6;i++){
             int t=i+4;
@@ -422,19 +438,19 @@ final class EditorScreen extends Screen {
         int max=(ids.length-1)/PAGE_TREES;
         forestPage=Math.clamp(forestPage,0,max);
         int cw=(width-22)/8,ch=(height-95)/4;
-        String note="Высота указана в блоках. Колесо листает страницы.";
+        String note=forestGroup==3?"Выбери озеленение для своего проекта.":"Высота указана в блоках. Колесо листает страницы.";
         for(int j=0;j<PAGE_TREES&&j+forestPage*PAGE_TREES<ids.length;j++){
             int id=ids[j+forestPage*PAGE_TREES];
-            var m=Forest.model(id);
+            var m=id<0?null:Forest.model(id);
             int l=x+11+j%8*cw,t=y+59+j/8*ch;
-            boolean over=hover(l,t,cw-4,ch-4),picked=layout==null&&settings.space==Forest.START+id;
+            boolean over=hover(l,t,cw-4,ch-4),picked=planting?settings.nature==Forest.START+id+1:layout==null&&settings.space==Forest.START+id;
             rect(l,t,cw-4,ch-4,over?HOVER:picked?0xff27315b:FIELD);
             if(over||picked)rect(l,t+ch-6,cw-4,2,picked?0xff748df9:MINT);
             int icon=Math.min(ch-18,cw-6);
             StyleIcons.draw(g,Forest.ICON+id,l+(cw-4-icon)/2,t,icon);
-            text(""+(id+1),l+4,t+4,picked?MINT:MUTED);
-            center(crop(m.name().substring(0,m.name().lastIndexOf(' '))+" · "+m.h(),cw-7),l+(cw-4)/2,t+ch-16,over?INK:TEXT);
-            if(over)note=m.name()+"     "+m.dimensions()+" бл.     "+m.blocks()+" блоков";
+            text(""+(id<0?id+Forest.START+1:id+1),l+4,t+4,picked?MINT:MUTED);
+            center(crop(id<0?Catalog.NATURE[Forest.START+id].name():m.name().substring(0,m.name().lastIndexOf(' '))+" · "+m.h(),cw-7),l+(cw-4)/2,t+ch-16,over?INK:TEXT);
+            if(over)note=id<0?Catalog.NATURE[Forest.START+id].name():m.name()+"     "+m.dimensions()+" бл.     "+m.blocks()+" блоков";
             action(l,t,cw-4,ch-4,()->chooseTree(id));
         }
         text(note,x+13,y+height-24,PALE);
@@ -500,6 +516,7 @@ final class EditorScreen extends Screen {
             }else if(s.byRail()){
                 number("Число путей",s.tracks,y,1,4,1,v->s.tracks=v);y+=32;
             }else if(s.variant<2){
+                select("Профиль",Transport.NAMES[0],s.bridgeStyle,y,v->Transport.profile(s,v));y+=24;
                 number("Полосы",s.lanes,y,1,6,1,v->s.lanes=v);y+=32;
             }
             if(s.bridge()){
@@ -516,6 +533,14 @@ final class EditorScreen extends Screen {
             if(s.bridge())text("Ставь от берега до берега.",x,y,MUTED);
         }else if(tab==1){
             toggle("Освещение",s.fixtures,y,()->s.fixtures=!s.fixtures);y+=26;
+            if(s.motorBridge()){
+                number("Шаг фонарей",s.spacing,y,6,32,1,v->s.spacing=v);y+=32;
+                select("Фонари",LAMPS,s.lamp,y,v->{s.lamp=v;s.fixtures=true;});y+=25;
+                select("Разметка",MARKINGS,s.marking,y,v->s.marking=v);y+=25;
+                select("Разделитель",DIVIDE,s.divider,y,v->s.divider=v);y+=26;
+                button("Профиль последней улицы",x,y,span,20,1,()->{Transport.profile(s,GorodClient.recallRoad(0,s.seed));rebuild();});
+                y+=28;
+            }
             if(s.river()||s.network==1){
                 number("Шаг опор",s.spacing,y,6,32,1,v->s.spacing=v);y+=34;
                 toggle("Деревья",s.trees,y,()->s.trees=!s.trees);y+=26;
@@ -959,8 +984,10 @@ final class EditorScreen extends Screen {
         center(settings.clearance+" бл.",x+304,y+173,MINT);
         button("+",x+334,y+166,26,21,0,()->{settings.clearance++;rebuild();});
         rect(x+15,y+200,344,1,BORDER);
-        text("Техника зависит от проекта. На высотках работают",x+15,y+213,PALE);
-        text("краны, на дорогах — катки, в парках — погрузчики.",x+15,y+227,PALE);
+        if(Clearance.supports(settings)){
+            button("Замена препятствий     "+(settings.replace?"Вкл.":"Выкл."),x+14,y+205,346,21,settings.replace?1:0,()->settings.replace=!settings.replace);
+            text("Контейнеры и бедрок сохраняются.",x+15,y+234,PALE);
+        }else text("Техника подбирается под проект.",x+15,y+219,PALE);
         if(tape!=null&&tape.animate){
             button("▶  Показать стройку    ·    "+String.format(Locale.ROOT,"%.1f",tape.end/20.0)+" с",x+14,y+256,346,28,2,()->{help=false;play();});
         }else button("Готово    ·    установка сразу",x+14,y+256,346,28,2,()->help=false);
@@ -1129,19 +1156,19 @@ final class EditorScreen extends Screen {
                 toggle("Пешеходные переходы",s.crosswalk,y,()->s.crosswalk=!s.crosswalk);y+=30;
                 if(s.mode==2){
                     select("Тротуар",PAVING,s.sidewalk,y,v->s.sidewalk=v);y+=23;
-                    number("Ширина тротуара",s.walk,y,0,6,1,v->s.walk=v);y+=30;
+                    number("Ширина тротуара",s.walk,y,0,Math.max(6,Frontage.room(s)),1,v->s.walk=v);y+=30;
                     select("Фонари",LAMPS,s.lamp,y,v->s.lamp=v);y+=22;
                     toggle("Фонари вдоль улиц",s.fixtures,y,()->s.fixtures=!s.fixtures);
                 }else if(s.bend==4){
-                    text("ЛКМ добавляет точки маршрута.",x,y,MUTED);
-                    text("ПКМ завершает дорогу.",x,y+14,MUTED);
+                    select("Маршрут",new String[]{"Открытый","Кольцо по точкам","Круг по радиусу"},s.loop,y,v->{s.loop=v;s.route=new int[0];});y+=25;
+                    text(s.loop==2?"ЛКМ центр, ПКМ край круга.":s.loop==1?"ЛКМ точки, ПКМ замкнуть.":"ЛКМ точки, ПКМ построить.",x,y,MUTED);
                 }else if(s.bend==0){
                     text("ЛКМ ставит начало, ПКМ — конец.",x,y,MUTED);
                     text("Заверши рядом с дорогой,",x,y+14,MUTED);
                     text("чтобы сделать ответвление.",x,y+28,MUTED);
-                    text("Между краями — до 8 блоков.",x,y+42,MINT);
-                }else if(s.bend==5){
-                    text("Три въезда с переходами.",x,y,PALE);
+                    text("Между краями — до 25 блоков.",x,y+42,MINT);
+                }else if(s.bend==3||s.bend==5){
+                    text(s.bend==5?"Подведи дороги к трём сторонам.":"Съезды откроются при стыковке.",x,y,PALE);
                     text("В мире поверни узел клавишей R.",x,y+15,MINT);
                 }
             }else if(tab==1){
@@ -1231,7 +1258,7 @@ final class EditorScreen extends Screen {
                 select("Балконы",new String[]{"Как в стиле","Каждый этаж","Каждый 2-й","Каждый 3-й","Каждый 4-й"},s.balconyStep,y,v->{s.balconyStep=v;s.balconies=true;});y+=23;
                 toggle("Обстановка комнат",s.interior,y,()->s.interior=!s.interior);y+=25;
                 select("Наполнение",DETAIL,s.detail,y,v->s.detail=v);y+=23;
-                if(s.rowCount>1)toggle("Деревья вдоль домов",s.trees,y,()->s.trees=!s.trees);
+                planting(s,x,y,span);
                 return;
             }
             select("Палитра",Catalog.THEMES,s.theme,y,v->s.theme=v);y+=24;
@@ -1239,8 +1266,8 @@ final class EditorScreen extends Screen {
             select("Торец",MURALS,s.mural,y,v->s.mural=v);y+=24;
             toggle("Балконы",s.balconies,y,()->s.balconies=!s.balconies);y+=24;
             toggle("Освещение",s.lights,y,()->s.lights=!s.lights);y+=26;
-            toggle("Деревья",s.trees,y,()->s.trees=!s.trees);y+=25;
-            select("Посадка",TREES,s.tree,y,v->s.tree=v);
+            text("Озеленение улиц",x,y+5,PALE);y+=21;
+            planting(s,x,y,span);
         }
     }
     private int gapLimit(Settings s,boolean depth){
@@ -1323,7 +1350,7 @@ final class EditorScreen extends Screen {
         if(quarter){
             text("Отступы измеряются в блоках.",x,y,PALE);
             text("Размер квартала меняется,",x,y+14,PALE);
-            text("размеры домов сохраняются.",x,y+28,PALE);y+=51;
+            text("дома растут вместе с участком.",x,y+28,PALE);y+=51;
             text("Между фасадами",x,y,MUTED);
             text((Streets.width(s)+2*s.setbackX())+" × "+(Streets.width(s)+2*s.setbackZ())+" бл.",x+103,y,MINT);y+=24;
         }else if(s.repeatGrid()){
@@ -2173,7 +2200,7 @@ final class EditorScreen extends Screen {
             return true;
         }
         if(gallery){
-            if(k==GLFW.GLFW_KEY_ESCAPE)gallery=false;
+            if(k==GLFW.GLFW_KEY_ESCAPE)gallery=planting=false;
             if(k==GLFW.GLFW_KEY_LEFT||k==GLFW.GLFW_KEY_RIGHT)treePage(k==GLFW.GLFW_KEY_LEFT?-1:1);
             return true;
         }

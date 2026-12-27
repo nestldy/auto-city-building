@@ -5,9 +5,15 @@ import java.util.List;
 import java.util.HashMap;
 import static ru.gorod.Transport.Point;
 
-/** Lines are built with vanilla rails. Every step has two cardinal neighbours
- * at a bend, including the inside of a multi-track turn. */
+/** Three-block gauge with two raised runners on five-block sleepers. */
 final class Railway {
+    static final String STEEL="polished_andesite_slab";
+    static boolean steel(int offset){return Math.abs(Math.floorMod(offset+3,6)-3)==1;}
+    static String bed(int offset,int t,String ballast){
+        int from=Math.abs(Math.floorMod(offset+3,6)-3);
+        if(from==3||t%2!=0)return ballast;
+        return from==1?"polished_deepslate":"dark_oak_planks";
+    }
     final Plan p;final Settings s;
     final int edge,half,id,mid;
     final boolean station,crossing,tram;
@@ -26,7 +32,7 @@ final class Railway {
             p.set(x,0,z,station||tram?pavement:u==half?kerb:"grass_block");
         }else{
             int from=Math.abs(Math.floorMod(d+edge+3,6)-3);
-            p.set(x,0,z,from<=1&&t%2==0&&!tram?"dark_oak_planks":from==2&&tram?kerb:ballast);
+            p.set(x,0,z,tram?(from==2?kerb:ballast):bed(d+edge,t,ballast));
         }
     }
     private static Point step(Point a,Point b){
@@ -48,25 +54,26 @@ final class Railway {
         }
         return result;
     }
-    private static String shape(Point a,Point b,Point c){
-        if(a.x()==b.x()&&b.x()==c.x())return "north_south";
-        if(a.z()==b.z()&&b.z()==c.z())return "east_west";
-        return (a.z()<b.z()||c.z()<b.z()?"north_":"south_")+(a.x()<b.x()||c.x()<b.x()?"west":"east");
-    }
     void finish(List<Transport.Frame> samples){
         if(samples.isEmpty())return;
         for(int track=-edge;track<=edge;track+=6){
-            var nodes=line(samples,track);
-            boolean wire=!station&&s.canopy;
-            for(int i=0;i<nodes.size();i++){
-                var a=nodes.get(Math.max(0,i-1));var b=nodes.get(i);var c=nodes.get(Math.min(nodes.size()-1,i+1));
+            for(int side:new int[]{-1,1})for(var b:line(samples,track+side)){
                 int x=b.x(),z=b.z();
+                boolean flush=tram||crossing&&Math.abs(z-mid)<=6;
                 if(p.get(x,0,z).equals("air"))p.set(x,0,z,"stone_bricks");
-                if(p.get(x,1,z).startsWith("rail"))throw new IllegalArgumentException("Пути пересеклись. Увеличь радиус или разнеси точки.");
-                p.set(x,1,z,"rail[shape="+shape(a,b,c)+"]");
-                if(wire){
-                    boolean ns=a.x()==c.x();
-                    p.set(x,6,z,"iron_bars["+(ns?"north=true,south=true":"east=true,west=true")+"]");
+                p.set(x,flush?0:1,z,flush?"iron_block":STEEL);
+            }
+            if(!station&&s.canopy){
+                var nodes=line(samples,track);
+                String[] dir={"south","west","north","east"};
+                for(int i=0;i<nodes.size();i++){
+                    var a=nodes.get(Math.max(0,i-1));var b=nodes.get(i);var c=nodes.get(Math.min(nodes.size()-1,i+1));
+                    var links=new java.util.StringJoiner(",","iron_bars[","]");
+                    for(int k=0;k<4;k++){
+                        int x=b.x()+Plan.rx(0,1,k),z=b.z()+Plan.rz(0,1,k);
+                        if(a.x()==x&&a.z()==z||c.x()==x&&c.z()==z)links.add(dir[k]+"=true");
+                    }
+                    if(nodes.size()>1)p.set(b.x(),6,b.z(),links.toString());
                 }
             }
         }
@@ -136,6 +143,7 @@ final class Railway {
             int x=dir*(edge+2),back=dir*(half-1);
             for(int z=2;z<len-2;z++){
                 p.fill(x,1,z,back,1,z,pavement);
+                p.set(x+dir,1,z,z%4==0?kerb:pavement);
                 p.set(x,1,z,"yellow_concrete");
                 if(z%6==2&&s.fixtures)p.set(back,1,z,"sea_lantern");
                 if(s.canopy&&z>=5&&z<len-5){

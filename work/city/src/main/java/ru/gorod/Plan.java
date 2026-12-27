@@ -18,7 +18,8 @@ public final class Plan {
     private byte[] roles=new byte[4096];
     private final Map<String,Byte> assigned=new java.util.IdentityHashMap<>();
     // Endpoints are block-edge coordinates, not block centres.
-    record Gate(int x,int z,int dir,int half,String asphalt,String paint){
+    record Gate(int x,int z,int dir,int half,String asphalt,String paint,boolean main){
+        Gate(int x,int z,int dir,int half,String asphalt,String paint){this(x,z,dir,half,asphalt,paint,true);}
         int x(int u,int v){return x+rx(u,v,dir);}
         int z(int u,int v){return z+rz(u,v,dir);}
     }
@@ -130,7 +131,7 @@ public final class Plan {
             set(a,y+dy,c,turned.computeIfAbsent(b,id->turn(id,rot)));
             role(a,y+dy,c,other.role(x,y,z));
         });
-        if(dy==0)for(var g:other.gates)gates.add(new Gate(dx+rx(g.x,g.z,rot),dz+rz(g.x,g.z,rot),(rot+g.dir)&3,g.half,g.asphalt,g.paint));
+        if(dy==0)for(var g:other.gates)gates.add(new Gate(dx+rx(g.x,g.z,rot),dz+rz(g.x,g.z,rot),(rot+g.dir)&3,g.half,g.asphalt,g.paint,g.main));
         for(var group:other.fixtures){
             var parts=new java.util.ArrayList<StreetLights.Part>();
             for(var a:group)parts.add(new StreetLights.Part(dx+rx(a.x(),a.z(),rot),dy+a.y(),dz+rz(a.x(),a.z(),rot),turn(a.id(),rot)));

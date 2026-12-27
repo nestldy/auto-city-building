@@ -26,7 +26,17 @@ import org.slf4j.LoggerFactory;
 
 public final class Gorod implements ModInitializer {
     static final Logger LOG=LoggerFactory.getLogger("gorod");
-    private static Build active;
+    private static final java.util.List<Build> jobs=new java.util.ArrayList<>();
+    private record Waiting(UUID owner,ServerWorld world,Request request){}
+    private static final java.util.List<Waiting> pending=new java.util.ArrayList<>();
+    private static void submit(Build next,Request request){
+        // Recreate adjacent projects after completion so joins and undo see the final state.
+        if(jobs.size()>=6||jobs.stream().anyMatch(b->b.overlaps(next))){
+            if(pending.size()>=24)throw new IllegalArgumentException("Очередь заполнена. Подожди завершения стройки.");
+            pending.add(new Waiting(next.owner,next.world,request));
+            message(next.world.getServer().getPlayerManager().getPlayer(next.owner),"Участки рядом или все бригады заняты. Проект в очереди.");
+        }else jobs.add(next);
+    }
     public void onInitialize(){
         PayloadTypeRegistry.playS2C().register(Request.ID,Request.CODEC);
         PayloadTypeRegistry.playS2C().register(HistoryPage.ID,HistoryPage.CODEC);
@@ -36,8 +46,8 @@ public final class Gorod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(Request.ID,(packet,ctx)->request(ctx.player(),packet));
         ServerTickEvents.END_SERVER_TICK.register(Gorod::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(server->{
-            if(active!=null)active.rollbackPartial();
-            active=null;CityLog.closeAll();
+            for(var job:jobs)job.rollbackPartial();
+            jobs.clear();pending.clear();CityLog.closeAll();
         });
     }
     static void message(ServerPlayerEntity player,String message){
@@ -49,11 +59,19 @@ public final class Gorod implements ModInitializer {
         if(!player.isCreative() || !(server.isHost(new PlayerConfigEntry(player.getGameProfile())) || player.isCreativeLevelTwoOp())){
             message(player,"Нужен творческий режим и права владельца мира или оператора.");return;
         }
-        if(active!=null&&packet.undo()&&!active.undo&&active.owner.equals(player.getUuid())){
-            active.cancelled=true;
-            message(player,"Останавливаю стройку и возвращаю участок.");return;
+        if(packet.undo()){
+            for(var wait:pending.reversed())if(wait.owner.equals(player.getUuid())&&wait.world==world){
+                pending.remove(wait);message(player,"Последний проект убран из очереди.");return;
+            }
+            for(var job:jobs.reversed())if(job.owner.equals(player.getUuid())&&job.world==world&&!job.undo&&!job.cancelled){
+                job.cancelled=true;
+                message(player,"Останавливаю стройку и возвращаю участок.");return;
+            }
         }
-        if(active!=null){message(player,"Дождись завершения текущего проекта.");return;}
+        if((packet.undo()||packet.action()==Request.REDO)&&!jobs.isEmpty()||
+           jobs.stream().anyMatch(b->b.world==world&&(b.undo||b.redo))&&packet.action()!=Request.LIST){
+            message(player,"Дождись завершения текущей операции.");return;
+        }
         try{
             CityLog log=CityLog.of(player);
             if(packet.action()==Request.CAPTURED)return;
@@ -63,7 +81,7 @@ public final class Gorod implements ModInitializer {
                 Plan work=trees?TreeRepair.crowns(world,origin):LampRepair.caps(world,origin);
                 if(work.size()==0){message(player,trees?"В радиусе 64 блоков нет подходящих повреждённых крон.":"В радиусе 96 блоков нет открытых дорожных ламп со свободным верхом.");return;}
                 Settings quick=new Settings();quick.speed=3;quick.paveGap=0;
-                active=new Build(player,work,new Request(false,origin,0,quick,true),Map.of());
+                submit(new Build(player,work,new Request(false,origin,0,quick,true),Map.of()),packet);
                 message(player,(trees?"Восстанавливаю кроны. Блоков — ":"Устанавливаю плиты над лампами. Найдено — ")+work.size()+".");return;
             }
             if(packet.action()==Request.LIST){
@@ -79,7 +97,7 @@ public final class Gorod implements ModInitializer {
                 if(redo)b.resumeMotion();
                 b.undo=!redo;b.redo=redo;b.restored=0;b.cancelled=false;b.check=b.time=0;
                 b.steps=redo?0:b.pos.length;
-                active=b;message(player,redo?"Проверяю место для возврата постройки…":"Отменяю последнюю постройку…");return;
+                submit(b,packet);message(player,redo?"Проверяю место для возврата постройки…":"Отменяю последнюю постройку…");return;
             }
             if(packet.action()==Request.OPEN||packet.action()==Request.SELECT){
                 Build found;
@@ -109,28 +127,32 @@ public final class Gorod implements ModInitializer {
             if(packet.action()==Request.PARKING){
                 if(!world.isChunkLoaded(packet.origin()))return;
                 Build parking=log.at(packet.origin());
-                if(parking==null||parking.imported||parking.paving){
-                    message(player,"Наведи прицел на асфальт внутри парковки из истории.");return;
-                }
-                var layout=Projects.generate(parking.street.copy());
+                boolean known=parking!=null&&!parking.imported&&!parking.paving;
+                var layout=known?Projects.generate(parking.street.copy()):new Plan();
+                var site=known?parking.site:packet.origin();int turn=known?parking.turn:0;
                 var patch=new Plan();
                 Settings quick=new Settings();quick.speed=3;quick.paveGap=0;
-                var req=new Request(false,parking.site,parking.turn,quick,true);
+                var req=new Request(false,site,turn,quick,true);
                 Map<Long,BlockState> edits=new HashMap<>();
                 var survey=new Redevelop(world,req,patch,edits);
-                var exits=new Driveways(world,patch,parking.site,parking.turn,survey);
+                var exits=new Driveways(world,patch,site,turn,survey);
                 var aim=packet.origin();
                 var sorted=new java.util.ArrayList<>(layout.gates);
-                sorted.sort(java.util.Comparator.comparingDouble(g->AutoWalk.at(parking.site,parking.turn,g.x(),g.z()).getSquaredDistance(aim)));
+                sorted.sort(java.util.Comparator.comparingDouble(g->AutoWalk.at(site,turn,g.x(),g.z()).getSquaredDistance(aim)));
                 for(var gate:sorted){
-                    var at=AutoWalk.at(parking.site,parking.turn,gate.x(),gate.z());
+                    var at=AutoWalk.at(site,turn,gate.x(),gate.z());
                     if(!player.getBlockPos().isWithinDistance(at,156)||!world.isChunkLoaded(at))continue;
                     if(!LampRepair.kind(world,at).equals(gate.asphalt()))continue;
                     if(exits.link(gate))break;
                 }
+                if(patch.size()==0){
+                    req=new Request(false,aim,0,quick,true);
+                    survey=new Redevelop(world,req,patch,edits);
+                    new Driveways(world,patch,aim,0,survey).manual();
+                }
                 if(patch.size()==0){message(player,"Нужен свободный проезд от края стоянки до улицы на одной высоте, до 24 блоков.");return;}
                 LampRepair.cut(world,req,patch,edits);
-                active=new Build(player,patch,req,edits);
+                submit(new Build(player,patch,req,edits),packet);
                 message(player,"Соединяю парковку с улицей. Доступна отмена.");return;
             }
             if(packet.action()==Request.CONNECT){
@@ -142,7 +164,7 @@ public final class Gorod implements ModInitializer {
                 if(join!=null)RoadLinks.permit(world,req.origin(),0,plan,road,join,edits);
                 new Redevelop(world,req,plan,edits).survey();
                 LampRepair.cut(world,req,plan,edits);
-                active=new Build(player,plan,req,edits);
+                submit(new Build(player,plan,req,edits),packet);
                 message(player,"Соединяю выезд с дорогой. Доступна отмена.");return;
             }
             if(packet.action()==Request.LIGHTS){
@@ -153,7 +175,7 @@ public final class Gorod implements ModInitializer {
                 if(!LampRepair.loose(world,clean,work,old,packet.origin(),true)){
                     message(player,"Наведи прицел на висящий светильник без опоры.");return;
                 }
-                active=new Build(player,work,clean,old);
+                submit(new Build(player,work,clean,old),packet);
                 message(player,"Убираю остатки фонаря. Доступна отмена.");return;
             }
             Settings s=packet.settings();
@@ -178,6 +200,11 @@ public final class Gorod implements ModInitializer {
                 plan=Regions.plan(base,false);Parts.apply(plan,s);
                 if(plan.size()==0)throw new IllegalArgumentException("Пустую постройку сохранить нельзя.");
             }else plan=packet.repair()?new Plan():Projects.generate(s);
+            if(packet.action()==Request.BUILD&&!packet.repair()&&!imported){
+                var aligned=NetworkFit.align(log,packet,plan);
+                if(aligned!=packet){packet=aligned;plan=Projects.generate(s);}
+                else if(new StreetJoin(world,packet.origin(),packet.rotation()).phase(s,plan))plan=Projects.generate(s);
+            }
             Map<Long,BlockState> joins=packet.repair()||imported?new HashMap<>():joinStreets(world,log,packet,plan);
             if(s.bridge()&&!packet.repair()&&!imported)BridgeSite.prepare(world,log,packet,plan,joins);
             if(!packet.repair()&&!imported&&s.mode==5){
@@ -198,9 +225,12 @@ public final class Gorod implements ModInitializer {
                 }
                 survey.survey();
                 if(!plan.gates.isEmpty())new Driveways(world,plan,packet.origin(),packet.rotation(),survey).connect();
+                if(s.mode==1&&!s.closed())new Driveways(world,plan,packet.origin(),packet.rotation(),survey).joinRoad(log,packet);
+                StreetLights.prune(plan);
                 survey.fitFurniture();
                 if(!joins.isEmpty())LampRepair.cut(world,packet,plan,joins);
             }
+            if(!packet.repair()&&!imported&&Clearance.enabled(s))Clearance.prepare(world,packet,plan,joins);
             var sidewalks=new java.util.HashSet<Long>();
             int extra=s.special()&&!packet.repair()||imported||s.mode==5&&!packet.repair()?0:AutoWalk.expand(world,plan,packet,joins,sidewalks);
             Map<Long,BlockState> restore=new HashMap<>();
@@ -212,7 +242,7 @@ public final class Gorod implements ModInitializer {
                     if(!base.present(i))continue;
                     long key=base.pos[i];BlockPos at=BlockPos.fromLong(key);
                     if(reserved.contains(at.withY(0).asLong()))continue;
-                    if(!world.isChunkLoaded(at)||world.getBlockState(at)!=base.after[i])
+                    if(!world.isChunkLoaded(at)||!Clearance.unchanged(world.getBlockState(at),base.after[i]))
                         throw new IllegalArgumentException("Участок изменён или выгружен. Проверь постройку около "+at.toShortString());
                     var original=base.sources.getOrDefault(key,base.before[i]);
                     int u=at.getX()-base.site.getX(),v=at.getZ()-base.site.getZ();
@@ -240,7 +270,7 @@ public final class Gorod implements ModInitializer {
                 var state=restore.get(b.pos[i]);
                 if(state!=null){b.after[i]=state;b.removed.add(b.pos[i]);}
             }
-            active=b;
+            submit(b,packet);
             message(player,"Проверяю участок. Блоков в проекте — "+plan.size()+"."+(extra>0?" Тротуар — "+extra+" бл.":""));
         }catch(IllegalArgumentException ex){
             message(player,ex.getMessage());
@@ -261,12 +291,18 @@ public final class Gorod implements ModInitializer {
     private static Map<Long,BlockState> joinStreets(ServerWorld world,CityLog log,Request packet,Plan p){
         Settings s=packet.settings();
         Map<Long,BlockState> edits=new HashMap<>();
-        if(s.special()||(s.mode!=1&&s.mode!=2)||s.edits.length>0)return edits;
+        if(s.special()&&!s.motorBridge()||(s.mode!=1&&s.mode!=2)||s.edits.length>0||s.closed())return edits;
         var previous=log.roads(packet,p);
         int r=packet.rotation(),half=Streets.width(s)/2;
         var site=packet.origin();
         var scan=new StreetJoin(world,site,r);
+        var matched=new java.util.HashSet<StreetEnds.End>();
+        for(var m:NetworkFit.matches(packet,previous)){
+            NetworkFit.connect(p,s,m);matched.add(m.here());
+        }
+        if(s.motorBridge())return edits;
         for(var e:RoadLinks.ends(s)){
+            if(matched.contains(e))continue;
             var bridge=scan.ahead(s,e);
             if(bridge!=null){scan.bridge(p,s,e,bridge,false);continue;}
             RoadLinks.Link best=null;
@@ -286,6 +322,7 @@ public final class Gorod implements ModInitializer {
             int mid=best.center(),h=Streets.width(best.through())/2;
             if(s.mode==1&&s.bend==0&&s.length-1+mid<=h)continue;
             if(s.mode==2&&mid<h-best.through().walk)continue;
+            StreetEnds.open(p,s,e);
             RoadLinks.attach(p,s,best);
             if(!known)RoadLinks.permit(world,site,r,p,s,best,edits);
             for(Build old:previous){
@@ -304,6 +341,7 @@ public final class Gorod implements ModInitializer {
             }
         }
         if(s.mode!=1||s.bend!=0)return edits;
+        NetworkFit.branches(packet,p,previous);
         for(var side:scan.sides(s)){
             RoadLinks.attach(p,side.branch(),side.link());
             RoadLinks.permit(world,site,r,p,side.branch(),side.link(),edits);
@@ -334,13 +372,23 @@ public final class Gorod implements ModInitializer {
         catch(CommandSyntaxException ex){throw new IllegalArgumentException("Неизвестный блок "+block);}
     }
     private static void tick(MinecraftServer server){
-        Build b=active;if(b==null)return;
+        int count=jobs.size();
+        for(var b:java.util.List.copyOf(jobs))advanceJob(server,b);
+        if(jobs.size()<count&&!pending.isEmpty()){
+            var waiting=java.util.List.copyOf(pending);pending.clear();
+            for(var w:waiting){
+                var player=server.getPlayerManager().getPlayer(w.owner);
+                if(player!=null&&player.getEntityWorld()==w.world)request(player,w.request);
+            }
+        }
+    }
+    private static void advanceJob(MinecraftServer server,Build b){
         ServerPlayerEntity player=server.getPlayerManager().getPlayer(b.owner);
         try{
             if(b.cancelled){
                 b.rollbackPartial();
                 if(!b.redo&&b.check==b.pos.length)b.log.commit(b,true);
-                active=null;message(player,"Строительство отменено.");return;
+                jobs.remove(b);message(player,"Строительство отменено.");return;
             }
             if(!b.advance())return;
             b.stopRig();
@@ -349,21 +397,23 @@ public final class Gorod implements ModInitializer {
                 message(player,"Отменено. Восстановлено блоков — "+b.restored+". Вернуть — /gorod redo");
             }else if(b.steps>0){
                 b.log.commit(b,false);
-                message(player,(b.redo?"Постройка возвращена. ":"Готово. ")+"Установлено блоков — "+b.steps+".");
+                message(player,(b.redo?"Постройка возвращена. ":"Готово. ")+"Установлено блоков — "+(b.steps-b.protectedCount)+"."+
+                    (b.protectedCount==0?"":" Сохранено защищённых блоков — "+b.protectedCount+"." ));
             }
         }catch(Exception ex){
             if(!(ex instanceof IllegalArgumentException))LOG.error("Placement failure",ex);
             b.rollbackPartial();
             message(player,ex instanceof IllegalArgumentException?ex.getMessage():"Строительство прервано.");
         }
-        active=null;
+        jobs.remove(b);
     }
     static final class Build{
         final long id;
         final CityLog log;
         long parent;
         boolean imported;
-        boolean redo,paving;
+        int protectedCount;
+        boolean redo,paving,parking;
         Map<Long,BlockState> sources=Map.of();
         java.util.Set<Long> removed=new java.util.HashSet<>(),extra=java.util.Set.of();
         boolean present(int i){return !removed.contains(pos[i])&&!after[i].isAir();}
@@ -410,7 +460,7 @@ public final class Gorod implements ModInitializer {
         Build(ServerPlayerEntity player,Plan p,Request packet,Map<Long,BlockState> edits){
             id=java.util.concurrent.ThreadLocalRandom.current().nextLong(1,Long.MAX_VALUE);
             log=CityLog.of(player);
-            this.edits=edits;street=packet.settings();paving=packet.repair();
+            this.edits=edits;street=packet.settings();paving=packet.repair();parking=!p.gates.isEmpty();
             owner=player.getUuid();world=player.getEntityWorld();
             BlockPos origin=packet.origin();y0=origin.getY();road=!packet.repair()&&street.mode==1&&!street.special();
             if(!world.isInHeightLimit(y0+p.maxY()) || !world.isInHeightLimit(y0+p.minY()))
@@ -452,8 +502,27 @@ public final class Gorod implements ModInitializer {
             for(int i=0;i<pos.length;i++)if(!world.isChunkLoaded(BlockPos.fromLong(pos[i])))return false;
             return true;
         }
+        int x0=Integer.MAX_VALUE,z0=Integer.MAX_VALUE,x1=Integer.MIN_VALUE,z1=Integer.MIN_VALUE;
+        boolean overlaps(Build other){
+            if(world!=other.world)return false;
+            bounds();other.bounds();
+            int gap=runs.isEmpty()&&other.runs.isEmpty()?2:Math.max(street.clearance,other.street.clearance)+2;
+            // A gap can still be part of a future driveway or a road connection.
+            boolean streetA=road||street.motorBridge()||street.mode==2;
+            boolean streetB=other.road||other.street.motorBridge()||other.street.mode==2;
+            if(y0==other.y0&&(streetA&&(streetB||other.parking)||streetB&&parking))gap=Math.max(gap,25);
+            return x0<=other.x1+gap&&other.x0<=x1+gap&&z0<=other.z1+gap&&other.z0<=z1+gap;
+        }
+        void bounds(){
+            if(x0!=Integer.MAX_VALUE)return;
+            for(long key:pos){
+                int x=BlockPos.unpackLongX(key),z=BlockPos.unpackLongZ(key);
+                x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);
+            }
+        }
         boolean mayReplace(BlockState b,int y){
             if(b.hasBlockEntity())return false;
+            if(!paving&&!imported&&Clearance.enabled(street))return true;
             if((street.river()||street.bridge())&&b.isOf(Blocks.WATER))return true;
             if(!b.getFluidState().isEmpty())return false;
             if(b.isAir() || b.isOf(Blocks.SHORT_GRASS) || b.isOf(Blocks.SNOW) || b.isOf(Blocks.FERN) ||
@@ -472,7 +541,7 @@ public final class Gorod implements ModInitializer {
                     int i=steps-1;
                     BlockPos at=BlockPos.fromLong(pos[i]);
                     if(!world.isChunkLoaded(at))throw new IllegalArgumentException("Часть участка выгрузилась. Подойди ближе и повтори отмену.");
-                    if(world.getBlockState(at)==after[i] && before[i]!=after[i] && world.setBlockState(at,before[i],FLAGS))restored++;
+                    if(Clearance.unchanged(world.getBlockState(at),after[i]) && before[i]!=after[i] && world.setBlockState(at,before[i],FLAGS))restored++;
                     steps--;
                 }
                 return steps==0;
@@ -485,22 +554,27 @@ public final class Gorod implements ModInitializer {
                     if(!world.isChunkLoaded(at))throw new IllegalArgumentException("Участок загружен не полностью. Подлети ближе или увеличь дальность прорисовки.");
                     BlockState old=world.getBlockState(at);
                     if(redo){
-                        if(old!=before[check])throw new IllegalArgumentException("Здесь уже есть изменения у "+at.toShortString()+". Возврат остановлен.");
+                        if(!Clearance.unchanged(old,before[check]))throw new IllegalArgumentException("Здесь уже есть изменения у "+at.toShortString()+". Возврат остановлен.");
                         check++;continue;
                     }
-                    if(after[check].isAir()&&old!=edits.get(pos[check]))after[check]=old;
-                    if(old!=after[check] && old!=edits.get(pos[check]) && !mayReplace(old,at.getY()))
+                    if(!paving&&!imported&&Clearance.enabled(street)&&Clearance.keep(old)&&old!=after[check]){
+                        protectedCount++;after[check]=old;removed.add(pos[check]);before[check++]=old;continue;
+                    }
+                    if(after[check].isAir()&&!Clearance.unchanged(old,edits.get(pos[check])))after[check]=old;
+                    if(old!=after[check] && !Clearance.unchanged(old,edits.get(pos[check])) && !mayReplace(old,at.getY()))
                         throw new IllegalArgumentException("Здесь мешает блок "+at.toShortString()+". Выбери ровное свободное место.");
                     before[check++]=old;
                 }
                 return false;
             }
-            int limit=Math.min(steps+2400,limits[time]);
+            int limit=Math.min(steps+Math.min(2400,5400/Math.max(1,jobs.size())),limits[time]);
             while(steps<limit){
                 int i=steps;
                 BlockPos at=BlockPos.fromLong(pos[i]);
-                if(!world.isChunkLoaded(at) || world.getBlockState(at)!=before[i])
-                    throw new IllegalArgumentException("Участок изменился или выгрузился. Строительство отменено.");
+                if(!world.isChunkLoaded(at))throw new IllegalArgumentException("Участок выгрузился около "+at.toShortString()+". Строительство отменено.");
+                if(!Clearance.unchanged(world.getBlockState(at),before[i])){
+                    throw new IllegalArgumentException("Участок изменился около "+at.toShortString()+". Строительство отменено.");
+                }
                 if(before[i]!=after[i]&&!world.setBlockState(at,after[i],FLAGS))throw new IllegalArgumentException("Не удалось поставить блок "+at.toShortString());
                 steps++;
             }
@@ -516,14 +590,14 @@ public final class Gorod implements ModInitializer {
             if(undo){
                 while(steps<pos.length){
                     int i=steps++;var at=BlockPos.fromLong(pos[i]);
-                    if(world.isChunkLoaded(at)&&before[i]!=after[i]&&world.getBlockState(at)==before[i])world.setBlockState(at,after[i],FLAGS);
+                    if(world.isChunkLoaded(at)&&before[i]!=after[i]&&Clearance.unchanged(world.getBlockState(at),before[i]))world.setBlockState(at,after[i],FLAGS);
                 }
                 return;
             }
             while(steps>0){
                 int i=--steps;
                 BlockPos at=BlockPos.fromLong(pos[i]);
-                if(before[i]!=after[i]&&world.getBlockState(at)==after[i])world.setBlockState(at,before[i],FLAGS);
+                if(before[i]!=after[i]&&Clearance.unchanged(world.getBlockState(at),after[i]))world.setBlockState(at,before[i],FLAGS);
             }
         }
     }

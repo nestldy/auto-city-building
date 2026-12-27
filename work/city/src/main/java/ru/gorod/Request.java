@@ -10,7 +10,7 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
     static final int BUILD=0,REDO=1,OPEN=2,UPDATE=3,LIGHTS=4,LIST=5,SELECT=6,IMPORT=7,CAPTURED=8,CAPS=9,CONNECT=10,AREA=11,TREES=12,PARKING=13;
     Request(boolean undo,BlockPos origin,int rotation,Settings settings,boolean repair){this(undo,origin,rotation,settings,repair,BUILD,0);}
     Request(boolean undo,BlockPos origin,int rotation,Settings settings){this(undo,origin,rotation,settings,false);}
-    static final Id<Request> ID=new Id<>(Identifier.of("gorod","place_v11"));
+    static final Id<Request> ID=new Id<>(Identifier.of("gorod","place_v12"));
     static final PacketCodec<RegistryByteBuf,Request> CODEC=PacketCodec.of(Request::write,Request::read);
     public Id<Request> getId(){return ID;}
     private void write(RegistryByteBuf buf){
@@ -33,6 +33,8 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
         buf.writeByte(s.design);buf.writeByte(s.court);buf.writeByte(s.courtDepth);
         buf.writeByte(s.arrangement);buf.writeByte(s.sections);buf.writeByte(s.spacingHomes);
         buf.writeByte(s.network);buf.writeByte(s.variant);buf.writeByte(s.tracks);buf.writeByte(s.waterWidth);buf.writeByte(s.waterDepth);buf.writeByte(s.deckHeight);buf.writeByte(s.span);
+        buf.writeByte(s.bridgeStyle);buf.writeByte(s.loop);buf.writeShort(s.nature);buf.writeBoolean(s.replace);buf.writeInt(s.roomSeed);
+        buf.writeByte(s.phaseDirection);buf.writeByte(s.stripePhase);buf.writeByte(s.lampPhase);
         for(int i=0;i<Settings.SLOTS;i++){buf.writeByte(s.fronts[i]);buf.writeByte(s.heights[i]);}
         for(int i=0;i<4;i++){buf.writeByte(s.services[i]);buf.writeByte(s.frontVariants[i]);buf.writeByte(s.yards[i]);}
         buf.writeShort(s.space);buf.writeByte(s.treeHeight);buf.writeByte(s.treeSpan);
@@ -84,6 +86,8 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
         s.design=buf.readUnsignedByte();s.court=buf.readUnsignedByte();s.courtDepth=buf.readUnsignedByte();
         s.arrangement=buf.readUnsignedByte();s.sections=buf.readUnsignedByte();s.spacingHomes=buf.readUnsignedByte();
         s.network=buf.readUnsignedByte();s.variant=buf.readUnsignedByte();s.tracks=buf.readUnsignedByte();s.waterWidth=buf.readUnsignedByte();s.waterDepth=buf.readUnsignedByte();s.deckHeight=buf.readUnsignedByte();s.span=buf.readUnsignedByte();
+        s.bridgeStyle=buf.readUnsignedByte();s.loop=buf.readUnsignedByte();s.nature=buf.readUnsignedShort();s.replace=buf.readBoolean();s.roomSeed=buf.readInt();
+        s.phaseDirection=buf.readByte();s.stripePhase=buf.readUnsignedByte();s.lampPhase=buf.readUnsignedByte();
         for(int i=0;i<Settings.SLOTS;i++){s.fronts[i]=buf.readUnsignedByte();s.heights[i]=buf.readUnsignedByte();}
         for(int i=0;i<4;i++){s.services[i]=buf.readUnsignedByte();s.frontVariants[i]=buf.readUnsignedByte();s.yards[i]=buf.readUnsignedByte();}
         s.space=buf.readUnsignedShort();s.treeHeight=buf.readUnsignedByte();s.treeSpan=buf.readUnsignedByte();

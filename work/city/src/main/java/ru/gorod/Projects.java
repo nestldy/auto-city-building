@@ -31,17 +31,10 @@ final class Projects {
                         if(p.get(x,0,z).equals("air"))p.set(x,0,z,tile);
                 }
             }
-            for(int x=-3;x<=width+2;x++){
-                p.fill(x,0,-6,x,0,-3,"smooth_stone");
-                if(x>=0&&x%8==0&&s.trees){
-                    p.set(x,0,-5,"moss_block");
-                    p.fill(x,1,-5,x,2,-5,"oak_log");
-                    p.fill(x-1,3,-6,x+1,5,-4,"oak_leaves[persistent=true]");
-                }
-            }
         }else if(s.mode==0) Buildings.generate(p,s);
-        else Streets.generate(p,s);
+        else {Streets.generate(p,s);StreetEnds.cap(p,s);}
         if(s.mode==0&&!s.group())Courts.site(p,s);
+        if(s.mode==0)Frontage.street(p,s);
         Parts.apply(p,s);
         Rig.retrace(p,s);
         if(p.size()==0)throw new IllegalArgumentException("Нет блоков для постройки");

@@ -256,6 +256,11 @@ public final class Buildings {
         if(style>=18||s.ground>0||s.attic>0||s.terrace>0||s.interior)extras();
         if(s.detail>0)finishing();
         for (int x:doors) entrance(x);
+        Rooms.home(p,s);
+        if(shape==11){
+            int band=Math.clamp(Math.min(w,d)/4,4,8);
+            Frontage.patio(p,s,band,band,w-band*2,d-band*2);
+        }
         p.note("Входы",doors.size());
         // A plinth under projecting columns also keeps the original grass in the undo record.
         for(int x=-3;x<=w+2;x++)for(int z=-3;z<=d+2;z++){
@@ -289,17 +294,6 @@ public final class Buildings {
                     p.set(x,y+2,z-1,(x+f)%3==0?Garden.FLOWER:Garden.BUSH);
                     p.set(x+1,y+2,z-1,Garden.BUSH);p.note("Балконные цветочницы");
                 }
-            }
-        }
-        if(s.interior&&s.detail>0){
-            for(int f=0;f<n;f++)for(int x=3;x<w-3;x+=s.detail==2?8:13)for(int z=6;z<d-3;z+=11){
-                if(Math.abs(x-w/2)<=2||!floors[f].inside(x,z)||!floors[f].inside(x+1,z))continue;
-                int y=f*4;
-                if(!p.get(x,y+1,z).equals("air")||!p.get(x+1,y+1,z).equals("air")||
-                    !p.get(x,y+2,z).equals("air")||!p.get(x+1,y+2,z).equals("air"))continue;
-                p.set(x,y+1,z,"bookshelf");p.set(x,y+2,z,"bookshelf");
-                p.set(x+1,y+1,z,"spruce_planks");p.set(x+1,y+2,z,s.lights?"ochre_froglight":Garden.BUSH);
-                p.note("Книжные уголки");
             }
         }
     }
@@ -363,14 +357,6 @@ public final class Buildings {
             var deck=floors[f];int y=4*f;
             for(int z=1;z<d-1;z++)for(int x=1;x<w-1;x++){
                 if(!deck.inside(x,z))continue;
-                if(s.interior&&x%7==3&&z%8==4&&Math.abs(x-w/2)>1){
-                    if(!p.get(x,y+1,z).equals("air")||!p.get(x,y+2,z).equals("air"))continue;
-                    boolean wallNear=!deck.inside(x-1,z)||!deck.inside(x,z-1);
-                    p.set(x,y+1,z,wallNear?"bookshelf":"spruce_stairs[facing=north]");
-                    if(!wallNear&&deck.inside(x+1,z)&&p.get(x+1,y+1,z).equals("air"))
-                        p.set(x+1,y+1,z,"spruce_stairs[facing=north]");
-                    if(!wallNear&&deck.inside(x,z+2)&&p.get(x,y+1,z+2).equals("air"))p.set(x,y+1,z+2,"oak_slab");
-                }
                 if(s.terrace>0&&f>0&&deck.exposed(x,z-1,0)&&p.get(x,y+1,z-3).equals("air")&&!p.get(x,y,z-3).equals("air")){
                     if(s.terrace==1)p.set(x,y+1,z-3,HEDGE);
                     if(s.terrace==2)p.set(x,y+1,z-3,"glass_pane[east=true,west=true]");
@@ -450,12 +436,6 @@ public final class Buildings {
                     m.rect(0,band,band-1,d-band);m.rect(w-band,band,w-1,d-band);
                 }
                 cores.add(new Core(band/2,mz,n));doors.add(mx);
-                for(int x=band;x<w-band;x++)for(int z=band;z<d-band;z++){
-                    int edge=Math.min(Math.min(x-band,w-band-1-x),Math.min(z-band,d-band-1-z));
-                    p.set(x,0,z,edge==0||x==mx||z==mz?"smooth_stone":"moss_block");
-                    if(edge>=1&&x!=mx&&z!=mz&&(x+z)%3==0)p.set(x,1,z,HEDGE);
-                }
-                if(d-2*band>=5&&w-2*band>=5)Garden.tree(p,mx,mz,style==25?4:2,5);
             }
             case 12 -> {
                 for(int f=0;f<n;f++)for(int z=0;z<d;z++){

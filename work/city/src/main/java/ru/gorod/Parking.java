@@ -1,7 +1,7 @@
 package ru.gorod;
 
 /** A drive aisle serves two rows. Additional depth adds new aisles instead of
- * lengthening a parking bay. A continuous spine links both site entrances. */
+ * lengthening a parking bay. A continuous spine links every cross-aisle. Only the main gate starts open. */
 final class Parking extends Spaces {
     final String line,light;
     final int lane;
@@ -13,9 +13,9 @@ final class Parking extends Spaces {
     }
     void build(){
         p.gates.add(new Plan.Gate(m,0,2,lane,asphalt,line));
-        p.gates.add(new Plan.Gate(m,d-1,0,lane,asphalt,line));
+        p.gates.add(new Plan.Gate(m,d-2,0,lane,asphalt,line,false));
         box(1,0,1,w-2,0,d-2,asphalt);
-        box(m-lane,0,0,m+lane,0,d-1,asphalt);
+        box(m-lane,0,0,m+lane,0,d-2,asphalt);
         for(int z=2;z<d-2;z+=6)box(m,0,z,m,0,z+1,line);
         if(w<19){
             narrow();
@@ -26,6 +26,8 @@ final class Parking extends Spaces {
             int end=0;
             for(int i=0;i<aisles;i++){
                 int z=(2*i+1)*(d-1)/(2*aisles);
+                p.gates.add(new Plan.Gate(1,z,1,2,asphalt,line,false));
+                p.gates.add(new Plan.Gate(w-2,z,3,2,asphalt,line,false));
                 int reach=depth+2;
                 if(z-reach>end+1)median(end+1,z-reach-1);
                 for(int v:new int[]{-1,1}){
@@ -47,6 +49,7 @@ final class Parking extends Spaces {
             p.note("Поперечные проезды",aisles);
             if(w>=27&&d>=19&&s.detail>0)sign(m-lane-3,0);
         }
+        box(m-lane,0,d-1,m+lane,0,d-1,edge);
         p.note("Парковочные места",stalls);p.note("Припаркованные машины",occupied);
         p.note("Зарядные станции",chargers);p.note("Солнечные навесы",sheds);
     }

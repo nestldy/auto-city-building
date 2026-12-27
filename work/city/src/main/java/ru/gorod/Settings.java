@@ -12,6 +12,12 @@ public final class Settings implements Cloneable {
     public int[] route=new int[0];
     // Land uses, streetscape, architecture and saved drawing options.
     public int treeHeight,treeSpan;
+    public int nature,bridgeStyle,loop,roomSeed;
+    public boolean replace=true;
+    public boolean closed(){return mode==1&&network==0&&bend==4&&loop>0;}
+    public boolean motorBridge(){return bridge()&&variant<2;}
+    public int stripePhase,lampPhase=5;
+    public int phaseDirection=1;
     public int design, court, courtDepth=19, arrangement, sections=4, spacingHomes;
     static final int SLOTS=24; // six persistent indices on each side of the block
     public int[] fronts=new int[SLOTS],heights=new int[SLOTS];
@@ -25,8 +31,10 @@ public final class Settings implements Cloneable {
     public boolean separate=false;
     public int gx(){return clearX;}
     public int gz(){return separate?clearZ:clearX;}
-    public int setbackX(){return gx()==0?5:Math.clamp(gx(),4,16);}
-    public int setbackZ(){return Math.max(hasYards()?11:4,gz()==0?5:Math.clamp(gz(),4,16));}
+    public int setbackX(){return gx()==0?4:Math.clamp(gx(),4,16);}
+    public int setbackZ(){return Math.max(hasYards()?11:4,Math.clamp(gz(),4,16));}
+    public int growX(){return Math.max(0,setbackX()-5);}
+    public int growZ(){return Math.max(0,setbackZ()-(hasYards()?11:5));}
     public boolean lots(){
         return mode==4&&(space>=6&&space<=23||space>=36&&space<=42);
     }
@@ -81,6 +89,11 @@ public final class Settings implements Cloneable {
     }
 
     public void clamp() {
+        phaseDirection=phaseDirection<0?-1:1;
+        stripePhase=Math.floorMod(stripePhase,30);lampPhase=Math.floorMod(lampPhase,Math.max(1,spacing));
+        nature=Math.clamp(nature,0,Catalog.NATURE.length);
+        loop=Math.clamp(loop,0,2);
+        bridgeStyle=Math.clamp(bridgeStyle,0,Transport.NAMES[0].length-1);
         detail=Math.clamp(detail,0,2);clearX=Math.clamp(clearX,0,24);clearZ=Math.clamp(clearZ,0,24);
         if(edits==null||edits.length>Parts.MAX||edits.length%Parts.N!=0)edits=new int[0];
         paveGap=Math.clamp(paveGap,0,24);
@@ -133,6 +146,7 @@ public final class Settings implements Cloneable {
         mural = Math.clamp(mural,0,7);
         lanes = Math.clamp(lanes,1,6);
         walk = Math.clamp(walk,0,6);
+        if(mode==2)walk=Math.max(walk,Frontage.room(this));
         length = Math.clamp(length,12,320);
         bend = Math.clamp(bend,0,5);
         marking = Math.clamp(marking,0,3);
@@ -162,7 +176,7 @@ public final class Settings implements Cloneable {
         if(special()){
             if(bend!=4||network==2||network==3)bend=0;
             if(network==2)length=Math.max(26,length);
-            if(bridge())length=Math.max(20,length);
+            if(bridge()){length=Math.max(20,length);walk=Math.max(1,walk);}
             if(river())walk=Math.max(1,walk);
         }
         if (materials==null) materials=new String[16];
@@ -176,7 +190,7 @@ public final class Settings implements Cloneable {
         int k=arrangement==4?Math.min(sections,3):sections;
         return Math.clamp((width-6-k*(arrangement==4?11:7))/(k-1),0,10);
     }
-    public int maxWidth(){return group()?101:mode==4?(ribbon()?35:arena()?111:81):mode==3?57:mode==2?27:mode==0&&rowCount>1?31:51;}
-    public int maxDepth(){return group()?89:mode==4?(ribbon()?240:arena()?127:81):mode==3?49:mode==2?25:mode==0&&rowCount>1?27:45;}
+    public int maxWidth(){return group()?101:mode==4?(ribbon()?35:arena()?111:81):mode==3?57:mode==2?41:mode==0&&rowCount>1?31:51;}
+    public int maxDepth(){return group()?89:mode==4?(ribbon()?240:arena()?127:81):mode==3?49:mode==2?35:mode==0&&rowCount>1?27:45;}
     public int maxFloors(){return group()?18:mode==3?24:mode==2?12:mode==0&&rowCount>1?Math.min(32,100/rowCount):48;}
 }

@@ -37,6 +37,7 @@ public final class GorodClient implements ClientModInitializer {
         if(roads[family]!=null)return roads[family].copy();
         var out=Catalog.fresh(1,seed);
         Transport.preset(out,family,0);
+        if(family==3&&roads[0]!=null)Transport.profile(out,roads[0]);
         return out;
     }
     private static final Gson JSON=new GsonBuilder().setPrettyPrinting().create();
@@ -334,6 +335,11 @@ public final class GorodClient implements ClientModInitializer {
             if(path()&&settings.route.length==0){
                 plan=new Plan();int half=(settings.ribbon()?settings.width:Streets.width(settings))/2;
                 plan.fill(-half,0,0,half,0,0,"light_blue_concrete");
+            }else if(settings.closed()&&settings.loop==1&&settings.route.length==2){
+                // The second anchor is still a segment. Preview it so the third click can close a loop.
+                Settings draft=settings.copy();
+                draft.loop=0;
+                plan=Projects.generate(draft);
             }else plan=Projects.generate(settings);
         }
         catch(Exception e){
@@ -432,7 +438,8 @@ public final class GorodClient implements ClientModInitializer {
                 if(joint==null)continue;
                 if(settings.mode==2&&joint.center()<Streets.width(joint.through())/2-joint.through().walk)continue;
                 if(settings.mode==1&&settings.bend==0&&settings.length-1+joint.center()<=Streets.width(joint.through())/2)continue;
-                if(joined==null){joined=new Plan();joined.paste(plan,0,0,0,0);}
+                if(joined==null)joined=plan.fork();
+                StreetEnds.open(joined,settings,e);
                 RoadLinks.attach(joined,settings,joint);links++;
             }
             for(var side:scan.sides(settings)){
@@ -478,8 +485,13 @@ public final class GorodClient implements ClientModInitializer {
     private static void confirm(){
         if(origin==null){tell("Наведи прицел на землю.");return;}
         if(path()&&(pin==null||settings.route.length==0)){tell("Поставь начало ЛКМ и укажи конец маршрута.");return;}
+        if(settings.closed()&&settings.loop==1&&settings.route.length<4){
+            tell("Для кольца укажи минимум три точки.");return;
+        }
         if(routeInvalid){tell(routeError!=null?routeError:"Точка слишком далеко. Сократи маршрут.");return;}
-        place(settings,origin,rot);save();
+        place(settings,origin,rot);
+        if(settings.building()&&settings.interior)settings.roomSeed++;
+        save();
         int last=rot;cancel();
         if(settings.repeated){
             begin();
@@ -506,6 +518,7 @@ public final class GorodClient implements ClientModInitializer {
         }else if(pin!=null){
             if(path()){
                 if(routeInvalid)tell(routeError!=null?routeError:"Укороти маршрут до 540 блоков.");
+                else if(settings.closed()&&settings.loop==2)tell("Укажи край круга и нажми ПКМ.");
                 else if(fixed.length>=24)tell("Уже 12 отрезков. ПКМ завершает маршрут.");
                 else if(settings.route.length>fixed.length)fixed=settings.route.clone();
             }else pin=null;
@@ -615,7 +628,8 @@ public final class GorodClient implements ClientModInitializer {
         if(!controlling()||plan==null)return;
         var c=MinecraftClient.getInstance();
         String title=switch(settings.mode){
-            case 1->(settings.special()?Transport.name(settings):ROADS[settings.bend])+"   /   "+(path()?(int)Math.round(length(settings.route)):Streets.length(settings))
+            case 1->settings.closed()&&settings.loop==1?"Кольцо    /    точек "+(pin==null?0:1+settings.route.length/2)+"    /    полос "+settings.lanes:
+                settings.closed()&&settings.loop==2?"Круг    /    радиус "+(int)Math.round(length(settings.route))+"   /   полос "+settings.lanes:(settings.special()?Transport.name(settings):ROADS[settings.bend])+"   /   "+(path()?(int)Math.round(length(settings.route)):Streets.length(settings))
                     +" × "+Streets.width(settings)+(settings.special()?"":"   /   полос "+settings.lanes)+(path()?"   /   отрезков "+settings.route.length/2+" из 12":"");
             case 2->"Квартал   /   4 участка   /   до "+settings.floors+" эт.";
             case 3->Catalog.label(settings)+"   /   "+settings.floors+" эт.   /   "+settings.width+" × "+settings.depth;
@@ -631,6 +645,8 @@ public final class GorodClient implements ClientModInitializer {
         if(settings.repeated)title+="   /   Серия";
         String hint=origin==null?"Наведи прицел на поверхность":
             routeInvalid?routeError!=null?routeError:"Точка слишком далеко · сократи маршрут":
+            settings.closed()&&settings.loop==2?(pin==null?"ЛКМ центр круга":"Укажи радиус   ПКМ строить   Backspace назад"):
+            settings.closed()&&settings.loop==1?(pin==null?"ЛКМ начало кольца":settings.route.length<4?"ЛКМ добавь точку   Для кольца нужно хотя бы три":"ЛКМ точка   ПКМ замкнуть кольцо   Backspace назад"):
             path()?(pin==null?"ЛКМ начать маршрут":"ЛКМ точка   ПКМ строить   Backspace назад"):
             pin==null?"ЛКМ закрепить   ПКМ строить":points()?
             "Укажи конец участка   ПКМ строить":"Стрелки сдвиг   ЛКМ снять   ПКМ строить";

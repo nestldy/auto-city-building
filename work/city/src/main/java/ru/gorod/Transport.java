@@ -19,6 +19,16 @@ final class Transport {
         return result;
     }
     static String name(Settings s){return NAMES[s.network][s.variant];}
+    static void profile(Settings bridge,Settings road){
+        bridge.bridgeStyle=road.variant;bridge.walk=Math.max(1,road.walk);bridge.lanes=road.lanes;
+        bridge.lamp=road.lamp;bridge.spacing=road.spacing;bridge.fixtures=road.fixtures;
+        bridge.grass=road.grass;bridge.sidewalk=road.sidewalk;
+        bridge.marking=road.marking;bridge.divider=road.divider;
+        System.arraycopy(road.materials,12,bridge.materials,12,4);
+    }
+    static void profile(Settings s,int id){
+        Settings road=new Settings();preset(road,0,id);profile(s,road);
+    }
     static void preset(Settings s,int group,int id){
         s.mode=1;s.network=group;s.variant=id;
         s.materials=new String[16];java.util.Arrays.fill(s.materials,"");
@@ -45,6 +55,7 @@ final class Transport {
             s.walk=id<2?3:id<4?2:id==4?3:2;s.lanes=2;
             s.materials[12]=id==5?"spruce_planks":"smooth_stone";
             s.length=Math.max(s.length,48);
+            if(id<2)profile(s,s.bridgeStyle);
         }else{
             s.waterWidth=new int[]{15,13,9,21,13,17}[id];s.waterDepth=new int[]{5,5,4,7,4,6}[id];
             s.walk=new int[]{4,4,3,6,4,6}[id];s.lamp=id==2?0:1;s.tree=id==5?4:2;
@@ -58,7 +69,7 @@ final class Transport {
         int edge=(s.tracks-1)*3;
         if(s.river())return s.waterWidth+s.walk*2;
         if(s.bridge()){
-            if(s.variant<2)return 4*s.lanes+1+2*Math.max(s.walk,1);
+            if(s.variant<2)return 4*s.lanes+1+2*Math.max(s.walk,1)+(s.divider>0&&s.lanes%2==0?2:0);
             if(s.variant>=4)return 2*Math.max(1,s.walk)+1;
             return 2*(edge+2+Math.max(1,s.walk))+1;
         }

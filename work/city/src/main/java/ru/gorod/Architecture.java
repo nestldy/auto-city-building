@@ -106,19 +106,6 @@ final class Architecture {
             }
             for(int z=1;z<d-1;z++)for(int x:new int[]{0,w-1})panel(x,y,z,z,d,f);
             if(modern)tower(f,y);else classic(f,y);
-            if(s.interior){
-                for(int x:new int[]{1,w-2}){
-                    p.fill(x,y+1,2,x,y+1,Math.min(4,d-4),"spruce_stairs[facing="+(x==1?"west":"east")+"]");
-                    p.set(x,y+1,d-3,"bookshelf");
-                    p.set(x,y+2,d-3,"potted_fern");
-                }
-                if(w>12){
-                    p.fill(2,y+1,d/2,4,y+1,d/2,"dark_oak_slab[type=top]");
-                    p.set(3,y+2,d/2,"potted_poppy");
-                    p.fill(w-5,y+1,2,w-3,y+1,2,"smooth_stone");
-                    p.set(w-4,y+2,2,"bookshelf");
-                }
-            }
             if(s.lights)for(int x=3;x<w-2;x+=6)for(int z=3;z<d-2;z+=6)p.set(x,y+4,z,lamp);
         }
         courtyardFace();
@@ -144,6 +131,7 @@ final class Architecture {
             p.fill(stair,1,d-2,stair,top-1,d-2,"ladder[facing=north]");
             p.fill(stair,1,d-3,stair,2,d-3,"air");
         }
+        Rooms.home(p,s);
     }
     private void panel(int x,int y,int z,int t,int width,int f){
         boolean corner=t==0||t==width-1;
