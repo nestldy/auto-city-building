@@ -1,9 +1,24 @@
-# auto-city-building 1.11.0
+# auto-city-building
 
-Мод для строительства городов в Minecraft Java Edition на Fabric.
+Мод для Minecraft Java Edition на Fabric. Стройте дома и целые кварталы, прокладывайте дороги, наводите мосты и высаживайте леса кистью. Перед стройкой можно осмотреть проект в 3D, поменять материалы и проверить, как он впишется в город.
 
-[Скачать JAR для Minecraft 1.21.11](https://github.com/nestldy/auto-city-building/releases/download/v1.11.0/auto-city-building-1.11.0-Fabric-1.21.11.jar) · [Все версии](https://github.com/nestldy/auto-city-building/releases)
+**[Скачать 1.11.1](https://github.com/nestldy/auto-city-building/releases/tag/v1.11.1)** · [Все версии](https://github.com/nestldy/auto-city-building/releases) · [Управление и команды](docs/auto-city-building-1.11.1.txt)
 
-Установите Fabric API и положите JAR в папку `mods`. В творческом режиме нажмите **G** или введите `/gorod`.
+![Поэтапное строительство дома в Minecraft](docs/auto-city-building-build.gif)
 
-Исходники этой версии находятся в [work/city](work/city). К сохранённому коду добавлены недостающие ресурсы из соответствующего JAR и файлы запуска Gradle из основного проекта.
+## Как начать
+
+1. Установите Fabric Loader и Fabric API для своей версии Minecraft. [Таблица совместимости](docs/Установка.txt).
+2. Скачайте **один JAR** с нужной версией Minecraft в имени и положите его в папку `mods`. В игре мод называется «Город • Архитектор».
+3. В творческом режиме нажмите **G** или введите `/gorod`. Выберите проект и нажмите «Разместить в мире».
+4. Закрепите проект левой кнопкой мыши и постройте правой. Для отмены введите `/gorod undo`.
+
+Для сетевой игры установите одинаковую сборку на клиент и сервер. Для строительства нужны права владельца мира или оператора.
+
+## Исходники
+
+[Основной проект Gradle](work/city) · [Исходники для 11 версий Minecraft](work/versions) · [Контрольные суммы JAR](SHA256SUMS.sha256)
+
+Код предыдущих выпусков доступен по тегам начиная с [v1.8.0](https://github.com/nestldy/auto-city-building/tree/v1.8.0). Для более ранних версий сохранились готовые сборки.
+
+Автор — **nestl_dy**. Модели деревьев — **Exsilit**, Tree Repository.

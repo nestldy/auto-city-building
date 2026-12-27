@@ -24,6 +24,7 @@ final class StreetJoin {
         if(!prior.isEmpty()){
             var old=prior.get(AutoWalk.at(origin,turn,e.x(x,z),e.z(x,z)).asLong());
             if(old!=null)return old;
+            if(world==null)return "";
         }
         return RoadLinks.get(world,origin,turn,e,x,z);
     }
@@ -160,6 +161,8 @@ final class StreetJoin {
     }
     BlockPos snap(Settings s){
         if(s.mode!=1||s.special()||s.path()||s.edits.length>0)return origin;
+        var node=StreetHub.stamp(this,s);
+        if(node!=null)return AutoWalk.at(origin,turn,node.x,node.z-Streets.length(s)/2);
         int bestX=Integer.MAX_VALUE,bestZ=Integer.MAX_VALUE,dx=0,dz=0;
         int forwardX=0,forwardZ=0;
         for(var e:RoadLinks.ends(s)){
@@ -299,7 +302,7 @@ final class StreetJoin {
     // independently, beyond the crosswalks, even if a newer sidewalk hides
     // the middle or the journal belongs to another player.
     record Axis(int centre,Settings street){}
-    private Axis section(int across,int along,int dir){
+    Axis section(int across,int along,int dir){
         var e=new End(Plan.rx(across,along,dir),Plan.rz(across,along,dir),dir);
         if(!road(e,0,0))return null;
         int left=edge(e,0,-1),right=edge(e,0,1),rad=(right-left)/2;
@@ -400,11 +403,18 @@ final class StreetJoin {
     }
     RoadLinks.Patch crossingRepair(){return insertion(false,true);}
     RoadLinks.Patch insertion(boolean allowSingle,boolean zebra){
+        var hub=StreetHub.find(this,0,0,18,null,null);
+        if(hub!=null){
+            Plan plan=new Plan();
+            hub.draw(plan,zebra,null);
+            var profile=hub.profile();
+            return new RoadLinks.Patch(profile,null,0,plan);
+        }
         Axis north=approach(0,-1),south=approach(0,1),east=approach(1,-1),west=approach(1,1);
         Axis v=common(north,south),h=common(east,west);
-        if(h==null&&v==null)return null;
         if(v==null&&north!=null&&south!=null||h==null&&east!=null&&west!=null)return null;
         Axis vx=v!=null?v:north!=null?north:south,hz=h!=null?h:east!=null?east:west;
+        if(h==null&&v==null)return StreetCorner.repair(this,vx,hz,east!=null?1:-1,south!=null?1:-1);
         int x=vx==null?0:vx.centre,z=hz==null?0:hz.centre;
         if(!RoadCut.surface(get(new End(x,z,0),0,0)))return null;
         Settings a=vx==null?null:vx.street,b=hz==null?null:hz.street;

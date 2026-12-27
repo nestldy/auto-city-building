@@ -40,6 +40,12 @@ final class Clearance {
         p.forEach((x,y,z,b)->{
             if(y<0||b.equals("cave_air"))return;
             if(y==0&&s.mode==1&&!s.special()&&!RoadCut.road(b)&&!b.equals("moss_block")&&!b.equals("red_terracotta"))return;
+            // Redevelop keeps a street tree when its planting bed stays on
+            // the pavement. Don't clear just the centre of its crown later.
+            if(y==0&&s.mode==1&&!s.special()&&b.equals("moss_block")&&p.get(x,1,z).equals("air")){
+                var at=AutoWalk.at(req.origin(),req.rotation(),x,z);
+                if(LampRepair.kind(world,at).equals("moss_block")&&LampRepair.kind(world,at.up()).endsWith("_log"))return;
+            }
             int h=y==0?(s.river()?3:s.mode==1?6:s.mode==2&&RoadCut.road(b)?5:2):y;
             heights.merge(new RoadCut.Cell(x,z),h,Math::max);
         });

@@ -170,13 +170,14 @@ final class NetworkFit {
         }
         p.note("Плавные переходы");
     }
-    static void branches(Request req,Plan p,List<Gorod.Build> older){
+    static void branches(Request req,Plan p,List<Gorod.Build> older,List<StreetCorner> corners){
         Settings s=req.settings();
         if(s.bend!=0||s.mode!=1||s.special())return;
         int radius=StreetJoin.radius(s);
         for(var old:older)if(!old.street.special())for(var a:StreetEnds.ends(old.street)){
             End e=local(req,old,a);
             if((e.r()&1)==0||e.x()*Plan.rx(0,1,e.r())>=0)continue;
+            if(corners.stream().anyMatch(c->c.covers(e.z(),s)))continue;
             int d=Math.abs(e.x()),r=StreetJoin.radius(old.street);
             if(d<radius-1||d>radius+s.walk+12)continue;
             var link=new RoadLinks.Link(e,d,s);

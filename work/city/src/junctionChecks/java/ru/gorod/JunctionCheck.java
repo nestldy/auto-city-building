@@ -65,6 +65,152 @@ public final class JunctionCheck {
             if(open)require(lines==width*3,"wrong zebra, "+lines+" dir "+dir+" "+id);
         }
     }
+    private static long key(int x,int z,int turn){
+        return new BlockPos(Plan.rx(x,z,turn),-61,Plan.rz(x,z,turn)).asLong();
+    }
+    private static void apply(HashMap<Long,String> world,Plan p,int turn){
+        p.forEach((x,y,z,b)->{if(y==0)world.put(key(x,z,turn),b);});
+    }
+    private static void elbows(int turn,int side,boolean repair){
+        var world=new HashMap<Long,String>();
+        var s=road(2,3);s.length=79;s.trees=s.fixtures=false;
+        for(int x=-50;x<=50;x++)for(int z=-20;z<=100;z++)world.put(key(x,z,turn),"grass_block");
+        var old=s.copy();old.length=51;
+        var arm=Projects.generate(old);
+        for(int row:new int[]{7,74}){
+            int end=row==7?7:5;
+            arm.forEach((x,y,z,b)->{
+                if(y==0)world.put(key(side*(50-end-z),row+x,turn),b);
+            });
+        }
+        var p=Projects.generate(s);
+        if(repair){
+            // A straight has overwritten the first street, the rounded end
+            // of the second one is still visible outside the new arc.
+            apply(world,p,turn);
+            for(int row:new int[]{7,74}){
+                int dx=row==7?side*6:-side*3,dz=row==7?row:row+2;
+                var cursor=BlockPos.fromLong(key(dx,dz,turn));
+                var patch=new StreetJoin(null,cursor,turn,world).crossingRepair();
+                require(patch!=null,"missing elbow repair "+row);
+                var local=new Plan();local.paste(patch.plan(),dx,0,dz,0);
+                apply(world,local,turn);
+            }
+        }else{
+            var scan=new StreetJoin(null,new BlockPos(0,-61,0),turn,world);
+            var joints=StreetCorner.find(scan,s);
+            require(joints.size()==2,"missing elbow "+turn+" "+side);
+            for(var joint:joints)joint.draw(scan,p,s,false);
+            apply(world,p,turn);
+        }
+        for(int row:new int[]{7,74})for(int u=-7;u<=9;u++)for(int v=-7;v<=9;v++){
+            double radius=Math.hypot(u-9,v-9);
+            String tile=world.get(key(side*u,row+(row==7?v:-v),turn));
+            if(radius>=5&&radius<=13)require(RoadCut.road(tile),"blocked arc "+row+" "+u+" "+v);
+            if(radius>13.5||radius<4.5)require(!RoadCut.road(tile),"old paint "+row+" "+u+" "+v);
+        }
+    }
+
+    private static void avenue(int turn,boolean divided,int click){
+        var world=new HashMap<Long,String>();
+        for(int x=-45;x<=45;x++)for(int z=-45;z<=45;z++)
+            world.put(key(x,z,turn),Math.abs(x)<=12&&Math.abs(z)<=12?"gray_concrete":"smooth_stone");
+        for(int dir=0;dir<4;dir++){
+            var s=road(6,4);
+            if(dir==1&&divided){s.divider=2;s.marking=1;}
+            var paint=new Streets(new Plan(),s);
+            int r=StreetJoin.radius(s);
+            for(int t=dir==3?27:21;t<=45;t++)for(int u=-r;u<=r;u++)
+                world.put(key(u,t,turn+dir),paint.material(u,t,false));
+        }
+        // A misaligned, closed end in front of the undivided east arm.
+        for(int i=13;i<=19;i++)for(int u=-13;u<=13;u++)
+            world.put(key(i,u,turn),i==19||Math.abs(u)==13?"white_concrete":"gray_concrete");
+        Plan p;
+        int dx=click,dz=0;
+        if(click==26){
+            var s=road(6,4);s.bend=3;s.divider=2;s.length=29;
+            var scan=new StreetJoin(null,BlockPos.fromLong(key(dx,0,turn)),(turn+1)&3,world);
+            var node=StreetHub.stamp(scan,s);
+            require(node!=null&&node.openCount()==4,"stamp lost arm");
+            var part=new Plan();node.draw(part,true,null);
+            p=new Plan();p.paste(part,dx,0,0,1);
+        }else{
+            var scan=new StreetJoin(null,BlockPos.fromLong(key(dx,0,turn)),turn,world);
+            var patch=scan.crossingRepair();
+            require(patch!=null,"wide crossing ignored "+click);
+            p=new Plan();p.paste(patch.plan(),dx,0,dz,0);
+        }
+        apply(world,p,turn);
+        for(int dir=0;dir<4;dir++){
+            int edge=divided&&(dir&1)==0?13:12;
+            for(int t=0;t<=30;t++)for(int u=-11;u<=11;u++){
+                var tile=world.get(key(u,t,turn+dir));
+                if(divided&&dir==1&&t>edge+5&&u==0)require(tile.equals("moss_block"),"lost median "+t);
+                else require(RoadCut.road(tile),"closed arm "+dir+" "+t+" "+u);
+                if(t>=edge+2&&t<=edge+4)
+                    require(RoadCut.paint(tile)==(u%2!=0),"bad crossing stripes");
+                if(dir==3&&t>edge+5)require(RoadCut.paint(tile)==(u%4==0&&t%6<3),"wrong dashes at "+u+" "+t);
+            }
+        }
+        require(!RoadCut.road(world.get(key(16,16,turn))),"corner overwritten");
+    }
+    private static void tee(int turn,int depth){
+        var world=new HashMap<Long,String>();
+        var s=road(2,3);
+        s.length=51;s.fixtures=s.trees=false;
+        var line=new Streets(new Plan(),s);
+        int centre=s.length-1+depth;
+        for(int x=-50;x<=50;x++)for(int z=-6;z<=75;z++){
+            int u=z-centre;
+            String b=Math.abs(u)<=7?line.material(u,x,false):"grass_block";
+            world.put(key(x,z,turn),b);
+        }
+        var scan=new StreetJoin(null,new BlockPos(0,-61,0),turn,world);
+        var tip=StreetEnds.ends(s).getLast();
+        var hub=StreetHub.incoming(scan,s,tip);
+        require(hub!=null&&hub.openCount()==3,"missed T "+turn+" "+depth);
+        var p=Projects.generate(s);
+        StreetEnds.open(p,s,tip);
+        hub.draw(p,true,tip);
+        apply(world,p,turn);
+        for(int k=-3;k<=3;k++){
+            for(int x=-16;x<=16;x++)
+                require(RoadCut.road(world.get(key(x,centre+k,turn))),"T severed main street");
+            for(int t=0;t<=18;t++)require(RoadCut.road(world.get(key(k,centre-t,turn))),"T blocked entry");
+            require(!RoadCut.road(world.get(key(k,centre+5,turn))),"T opened fourth side");
+        }
+    }
+
+    private static void curve(int turn,int shift){
+        var world=new HashMap<Long,String>();
+        int x=81,z=13+shift;
+        for(int u=-50;u<=50;u++)for(int v=-50;v<=50;v++)
+            world.put(key(u+x,v+z,turn),Math.abs(u)<=12&&Math.abs(v)<=12?"gray_concrete":"smooth_stone");
+        for(int dir:new int[]{0,2,3}){
+            var painter=new Streets(new Plan(),road(6,4));
+            for(int k=18;k<46;k++)for(int j=-12;j<=12;j++)
+                world.put(key(x+Plan.rx(j,k,dir),z+Plan.rz(j,k,dir),turn),painter.material(j,k,false));
+        }
+        var s=road(6,4);s.divider=2;s.marking=1;s.bend=4;s.route=new int[]{66,13};
+        s.fixtures=s.trees=false;
+        var scan=new StreetJoin(null,new BlockPos(0,-61,0),turn,world);
+        var tip=StreetEnds.ends(s).getLast();
+        var hub=StreetHub.incoming(scan,s,tip);
+        require(hub!=null&&hub.openCount()==4,"missed curve "+turn+" "+shift);
+        var p=Projects.generate(s);
+        StreetEnds.open(p,s,tip);
+        hub.draw(p,true,tip);
+        apply(world,p,turn);
+        for(int j=-10;j<=10;j++)for(int k=-21;k<23;k++){
+            if(k< -17&&Math.abs(j)<=2)continue;
+            String tile=world.get(key(x+k,z+j,turn));
+            require(tile!=null&&RoadCut.road(tile),"blocked curve "+k+" "+j+" "+tile);
+        }
+        for(int u=-10;u<=10;u++)for(int v=-10;v<=10;v++)
+            require(RoadCut.asphalt(world.get(key(x+u,z+v,turn))),"paint in crossing");
+    }
+
     private static void ring(){
         Settings s=road(4,3);s.divider=2;s.marking=1;s.bend=4;s.loop=2;s.radius=51;s.route=new int[]{51,0};
         s.fixtures=false;s.trees=false;s.clamp();
@@ -89,6 +235,17 @@ public final class JunctionCheck {
             }
         }
         System.out.println("Junction passes "+n);
+        int added=0;
+        for(int turn=0;turn<4;turn++)for(boolean b:new boolean[]{false,true}){
+            for(int side:new int[]{-1,1}){elbows(turn,side,b);added++;}
+            for(int dx:new int[]{0,-14,3,26}){avenue(turn,b,dx);added++;}
+        }
+        System.out.println("Overlapping elbows and six-lane junctions "+added);
+        for(int turn=0;turn<4;turn++){
+            for(int distance:new int[]{-2,0,4,8})tee(turn,distance);
+            for(int shift:new int[]{-2,0,2})curve(turn,shift);
+        }
+        System.out.println("Overlapping T streets and shifted curves 28");
         ring();
     }
 }

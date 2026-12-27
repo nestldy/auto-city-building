@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "ru.gorod.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "MouseMixin",
+    "KeyboardMixin",
+    "SceneMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

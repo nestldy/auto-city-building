@@ -1,0 +1,156 @@
+[
+  {
+    "minecraft": "1.21.8",
+    "filename": "Gorod-1.11.1-Fabric-1.21.8.jar",
+    "sha256": "8754e5a6fbaaf58ae1665170637bcf83548b858ec31d205da914d02e8ee4c825",
+    "api": "0.136.1+1.21.8",
+    "loader": "0.20.1",
+    "java": 21,
+    "metadata": {
+      "minecraft": "1.21.8",
+      "fabricloader": ">=0.18.1",
+      "fabric-api": ">=0.136.1",
+      "java": ">=21"
+    }
+  },
+  {
+    "minecraft": "1.21.9",
+    "filename": "Gorod-1.11.1-Fabric-1.21.9.jar",
+    "sha256": "5b841822b39bdc562812972546d30c7397ddf289abf780747caf45e4fb4c62f2",
+    "api": "0.134.1+1.21.9",
+    "loader": "0.20.1",
+    "java": 21,
+    "metadata": {
+      "minecraft": "1.21.9",
+      "fabricloader": ">=0.18.1",
+      "fabric-api": ">=0.134.1",
+      "java": ">=21"
+    }
+  },
+  {
+    "minecraft": "1.21.10",
+    "filename": "Gorod-1.11.1-Fabric-1.21.10.jar",
+    "sha256": "eb828921b94d53d33a50768baaea79bb805ea945fb3550f30779cc9b9bf208ff",
+    "api": "0.138.4+1.21.10",
+    "loader": "0.20.1",
+    "java": 21,
+    "metadata": {
+      "minecraft": "1.21.10",
+      "fabricloader": ">=0.18.1",
+      "fabric-api": ">=0.138.4",
+      "java": ">=21"
+    }
+  },
+  {
+    "minecraft": "1.21.11",
+    "filename": "Gorod-1.11.1-Fabric-1.21.11.jar",
+    "sha256": "b707d3fb2ef1f3f9f194b840d903281b152e86aa6d63f8d0dc69feac5b465d3e",
+    "api": "0.141.3+1.21.11",
+    "loader": "0.20.1",
+    "java": 21,
+    "metadata": {
+      "minecraft": "1.21.11",
+      "fabricloader": ">=0.18.1",
+      "fabric-api": ">=0.141.3",
+      "java": ">=21"
+    }
+  },
+  {
+    "minecraft": "26.1",
+    "filename": "Gorod-1.11.1-Fabric-26.1.jar",
+    "sha256": "4955256e76e0441d70b4c07c99034bbe61811213c0bc058c58406a384b947710",
+    "api": "0.145.1+26.1",
+    "loader": "0.20.1",
+    "java": 25,
+    "metadata": {
+      "minecraft": "26.1",
+      "fabricloader": ">=0.18.4",
+      "fabric-api": ">=0.145.1",
+      "java": ">=25"
+    }
+  },
+  {
+    "minecraft": "26.1.1",
+    "filename": "Gorod-1.11.1-Fabric-26.1.1.jar",
+    "sha256": "b70ad7701a28bfab616a4114290ba3c1052c07a0c0bcbd4624e262d929a6f4c9",
+    "api": "0.145.4+26.1.1",
+    "loader": "0.20.1",
+    "java": 25,
+    "metadata": {
+      "minecraft": "26.1.1",
+      "fabricloader": ">=0.18.4",
+      "fabric-api": ">=0.145.4",
+      "java": ">=25"
+    }
+  },
+  {
+    "minecraft": "26.1.2",
+    "filename": "Gorod-1.11.1-Fabric-26.1.2.jar",
+    "sha256": "2f4d76f15c6647c00d0f4022095912cb881316c82c81f30a990dd043e44a551b",
+    "api": "0.155.5+26.1.2",
+    "loader": "0.20.1",
+    "java": 25,
+    "metadata": {
+      "minecraft": "26.1.2",
+      "fabricloader": ">=0.18.4",
+      "fabric-api": ">=0.155.5",
+      "java": ">=25"
+    }
+  },
+  {
+    "minecraft": "26.2",
+    "filename": "Gorod-1.11.1-Fabric-26.2.jar",
+    "sha256": "d697cdb3f32c568b952fa6cb79c0c17510f0a1683366fafd0ba90f0a25beca52",
+    "api": "0.161.2+26.2",
+    "loader": "0.20.1",
+    "java": 25,
+    "metadata": {
+      "minecraft": "26.2",
+      "fabricloader": ">=0.18.4",
+      "fabric-api": ">=0.161.2",
+      "java": ">=25"
+    }
+  },
+  {
+    "minecraft": "26.3",
+    "filename": "Gorod-1.11.1-Fabric-26.3.jar",
+    "sha256": "32bb5ffd245c5321f62c6797bcec3175b5ba945b25ce02d14a08a0e445207feb",
+    "api": "0.170.0+26.3",
+    "loader": "0.20.1",
+    "java": 25,
+    "metadata": {
+      "minecraft": "26.3",
+      "fabricloader": ">=0.19.3",
+      "fabric-api": ">=0.170.0",
+      "java": ">=25"
+    }
+  },
+  {
+    "minecraft": "26.4",
+    "filename": "Gorod-1.11.1-Fabric-26.4.jar",
+    "sha256": "5c9bfd5665d2c9c97e3f48b725dc35456a0810716c08edb02553a4971752c41f",
+    "api": "0.169.4+26.4",
+    "loader": "0.20.1",
+    "java": 25,
+    "metadata": {
+      "minecraft": "26.4",
+      "fabricloader": ">=0.20.0",
+      "fabric-api": ">=0.169.4",
+      "java": ">=25"
+    }
+  },
+  {
+    "minecraft": "26.4.1",
+    "filename": "Gorod-1.11.1-Fabric-26.4.1.jar",
+    "sha256": "e39795a2f109ba9d0bea4174b91f3ea54150c4f1a4bfa193e3b9918e606922d1",
+    "api": "0.170.1+26.4.1",
+    "loader": "0.20.1",
+    "java": 25,
+    "metadata": {
+      "minecraft": "26.4.1",
+      "fabricloader": ">=0.20.0",
+      "fabric-api": ">=0.170.1",
+      "java": ">=25"
+    }
+  }
+]

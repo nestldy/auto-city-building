@@ -228,12 +228,17 @@ public final class Gorod implements ModInitializer {
                 if(plan.size()==0)throw new IllegalArgumentException("Пустую постройку сохранить нельзя.");
             }else plan=packet.repair()?new Plan():Projects.generate(s);
             if(river!=null)river.fill(plan,s);
-            if(packet.action()==Request.BUILD&&!packet.repair()&&!imported){
+            var stamp=packet.action()==Request.BUILD&&!packet.repair()&&!imported&&s.bend==3
+                ?StreetHub.stamp(new StreetJoin(world,packet.origin(),packet.rotation()),s):null;
+            if(stamp!=null){
+                plan=new Plan();
+                stamp.draw(plan,s.crosswalk,null);
+            }else if(packet.action()==Request.BUILD&&!packet.repair()&&!imported){
                 var aligned=NetworkFit.align(log,packet,plan);
                 if(aligned!=packet){packet=aligned;plan=Projects.generate(s);}
                 else if(new StreetJoin(world,packet.origin(),packet.rotation()).phase(s,plan))plan=Projects.generate(s);
             }
-            Map<Long,BlockState> joins=packet.repair()||imported?new HashMap<>():joinStreets(world,log,packet,plan);
+            Map<Long,BlockState> joins=stamp!=null||packet.repair()||imported?new HashMap<>():joinStreets(world,log,packet,plan);
             if(!packet.repair()&&!imported)new Corridors(world,packet,plan,joins).prepare(log);
             if(s.bridge()&&!packet.repair()&&!imported)BridgeSite.prepare(world,log,packet,plan,joins);
             if(!packet.repair()&&!imported&&s.mode==5){
@@ -339,7 +344,15 @@ public final class Gorod implements ModInitializer {
             NetworkFit.connect(p,s,m);matched.add(m.here());
         }
         if(s.motorBridge())return edits;
+        var corners=StreetCorner.find(scan,s);
         for(var e:RoadLinks.ends(s)){
+            if(corners.stream().anyMatch(c->c.owns(e)))continue;
+            var hub=StreetHub.incoming(scan,s,e);
+            if(hub!=null){
+                StreetEnds.open(p,s,e);
+                hub.draw(p,s.crosswalk,e);
+                continue;
+            }
             if(matched.contains(e))continue;
             var bridge=scan.ahead(s,e);
             if(bridge!=null){scan.bridge(p,s,e,bridge,false);continue;}
@@ -381,8 +394,10 @@ public final class Gorod implements ModInitializer {
             }
         }
         if(s.mode!=1||s.bend!=0)return edits;
-        NetworkFit.branches(packet,p,previous);
+        NetworkFit.branches(packet,p,previous,corners);
+        for(var corner:corners)corner.draw(scan,p,s,false);
         for(var side:scan.sides(s)){
+            if(corners.stream().anyMatch(c->c.covers(side.link().end().z(),s)))continue;
             if(!StreetJoin.applySide(p,s,side))continue;
             RoadLinks.permit(world,site,r,p,side.branch(),side.link(),edits);
         }

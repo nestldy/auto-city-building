@@ -1,0 +1,50 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.14.10'
+}
+
+version = '1.11.1+1.21.11'
+group = 'ru.gorod'
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.11'
+    mappings 'net.fabricmc:yarn:1.21.11+build.6:v2'
+    modImplementation 'net.fabricmc:fabric-loader:0.18.5'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.3+1.21.11'
+}
+
+java { sourceCompatibility = targetCompatibility = JavaVersion.VERSION_21 }
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+// Check the actual road generator against block snapshots without starting a game.
+sourceSets {
+    junctionChecks {
+        compileClasspath = files(sourceSets.main.output, sourceSets.main.compileClasspath)
+        runtimeClasspath = files(output, sourceSets.main.runtimeClasspath)
+    }
+}
+tasks.register('checkJunctions', JavaExec) {
+    dependsOn junctionChecksClasses
+    classpath = sourceSets.junctionChecks.runtimeClasspath
+    mainClass = 'ru.gorod.JunctionCheck'
+    maxHeapSize = '640m'
+}
+tasks.named('check') { dependsOn 'checkJunctions' }
+
+tasks.register('checkExpansion', JavaExec) {
+    dependsOn junctionChecksClasses
+    classpath = sourceSets.junctionChecks.runtimeClasspath
+    mainClass = 'ru.gorod.ExpansionCheck'
+    maxHeapSize = '900m'
+}
+tasks.named('check') { dependsOn 'checkExpansion' }
+
+tasks.withType(JavaCompile).configureEach {options.compilerArgs += ['-Xmaxerrs','500']}
+tasks.register('exportCP') {
+ doLast { file("cp.txt").text = sourceSets.main.compileClasspath.asPath }
+}
+processResources {
+ from('../../city/src/main/resources') {include 'assets/**'}
+}

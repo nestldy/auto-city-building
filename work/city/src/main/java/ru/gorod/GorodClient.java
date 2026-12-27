@@ -529,32 +529,51 @@ public final class GorodClient implements ClientModInitializer {
         if(!settings.special()&&(!path()||pin!=null&&settings.route.length>0)&&++stationary%20==3){
             joined=null;links=0;
             var scan=new StreetJoin(c.world,origin,rot);
-            for(var e:RoadLinks.ends(settings)){
-                var bridge=scan.ahead(settings,e);
-                if(bridge!=null){
+            var stamp=StreetHub.stamp(scan,settings);
+            if(stamp!=null){
+                joined=new Plan();
+                stamp.draw(joined,settings.crosswalk,null);links=stamp.openCount();
+            }else{
+                var corners=StreetCorner.find(scan,settings);
+                for(var e:RoadLinks.ends(settings)){
+                    if(corners.stream().anyMatch(corner->corner.owns(e)))continue;
+                    var hub=StreetHub.incoming(scan,settings,e);
+                    if(hub!=null){
+                        if(joined==null)joined=plan.fork();
+                        StreetEnds.open(joined,settings,e);
+                        hub.draw(joined,settings.crosswalk,e);links++;continue;
+                    }
+                    var bridge=scan.ahead(settings,e);
+                    if(bridge!=null){
+                        if(joined==null)joined=plan.fork();
+                        scan.bridge(joined,settings,e,bridge,false);links++;continue;
+                    }
+                    var bend=BendJoin.find(scan,settings,e);
+                    if(bend!=null){
+                        if(joined==null)joined=plan.fork();
+                        bend.apply(joined,settings);links++;continue;
+                    }
+                    var joint=RoadLinks.probe(c.world,origin,rot,settings,e);
+                    if(joint==null)continue;
+                    if(settings.mode==2&&joint.center()<Streets.width(joint.through())/2-joint.through().walk)continue;
+                    if(settings.mode==1&&settings.bend==0&&settings.length-1+joint.center()<=Streets.width(joint.through())/2)continue;
                     if(joined==null)joined=plan.fork();
-                    scan.bridge(joined,settings,e,bridge,false);links++;continue;
+                    StreetEnds.open(joined,settings,e);
+                    RoadLinks.attach(joined,settings,joint);links++;
                 }
-                var bend=BendJoin.find(scan,settings,e);
-                if(bend!=null){
+                for(var corner:corners){
                     if(joined==null)joined=plan.fork();
-                    bend.apply(joined,settings);links++;continue;
+                    corner.draw(scan,joined,settings,false);links++;
                 }
-                var joint=RoadLinks.probe(c.world,origin,rot,settings,e);
-                if(joint==null)continue;
-                if(settings.mode==2&&joint.center()<Streets.width(joint.through())/2-joint.through().walk)continue;
-                if(settings.mode==1&&settings.bend==0&&settings.length-1+joint.center()<=Streets.width(joint.through())/2)continue;
-                if(joined==null)joined=plan.fork();
-                StreetEnds.open(joined,settings,e);
-                RoadLinks.attach(joined,settings,joint);links++;
-            }
-            for(var side:scan.sides(settings)){
-                if(joined==null)joined=plan.fork();
-                if(StreetJoin.applySide(joined,settings,side))links++;
-            }
-            for(var axis:scan.crossings(settings)){
-                if(joined==null)joined=plan.fork();
-                Streets.cross(joined,settings,axis.street(),axis.centre());links++;
+                for(var side:scan.sides(settings)){
+                    if(corners.stream().anyMatch(corner->corner.covers(side.link().end().z(),settings)))continue;
+                    if(joined==null)joined=plan.fork();
+                    if(StreetJoin.applySide(joined,settings,side))links++;
+                }
+                for(var axis:scan.crossings(settings)){
+                    if(joined==null)joined=plan.fork();
+                    Streets.cross(joined,settings,axis.street(),axis.centre());links++;
+                }
             }
             if(!plan.gates.isEmpty()){
                 if(joined==null)joined=plan.fork();

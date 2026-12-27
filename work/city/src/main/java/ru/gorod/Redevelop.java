@@ -148,8 +148,12 @@ final class Redevelop {
             if(!RoadCut.surface(old))return;
             BlockPos a=at(x,z);
             boolean near=roadside(x,z);
-            if(RoadCut.walk(old)||near)edits.putIfAbsent(a.asLong(),world.getBlockState(a));
-            if(near||s.mode==1&&RoadCut.walk(old)&&(s.river()||!RoadCut.walk(b)))clear.add(a);
+            // A remnant of a rounded cap can be separated from the asphalt
+            // by the new outer kerb. Only allow the surveyed paint -> walk edit.
+            boolean oldStripe=request.repair()&&s.mode==1&&RoadCut.paint(old)&&RoadCut.walk(b);
+            if(RoadCut.walk(old)||near||oldStripe)edits.putIfAbsent(a.asLong(),world.getBlockState(a));
+            if(near||s.mode==1&&RoadCut.walk(old)&&(s.river()||!RoadCut.walk(b))||
+                s.mode==1&&!s.special()&&old.equals("moss_block"))clear.add(a);
         });
         for(var e:cuts.entrySet()){
             int x=e.getKey().x(),z=e.getKey().z();
@@ -160,7 +164,10 @@ final class Redevelop {
         }
         for(var a:clear){
             removeStreetObjects(a);
-            if(s.mode==1)clearParkLamp(a);
+            if(s.mode==1){
+                clearParkLamp(a);
+                if(!s.special())TreeRepair.orphan(this,a);
+            }
         }
         // A column at the edge can be part of a larger signal or crown.
         for(var a:clear)for(int y=2;y<=9;y++){
