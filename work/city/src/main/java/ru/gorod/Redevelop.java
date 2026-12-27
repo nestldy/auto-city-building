@@ -46,7 +46,7 @@ final class Redevelop {
             int dx=base.getX()-request.origin().getX(),dz=base.getZ()-request.origin().getZ();
             int x=Plan.rx(dx,dz,-request.rotation()),z=Plan.rz(dx,dz,-request.rotation());
             String tile=plan.get(x,0,z);
-            boolean conflict=RoadCut.road(tile)||!tile.equals("air")&&!RoadCut.walk(tile);
+            boolean conflict=RoadCut.road(tile)||!tile.equals("air")&&(request.settings().river()||!RoadCut.walk(tile));
             for(int i=-1;i<=1&&!conflict;i++)for(int j=-1;j<=1&&!conflict;j++)for(int y=1;y<=n+3;y++){
                 String block=plan.get(x+i,y,z+j);
                 if(block.equals("air")||block.equals("cave_air"))continue;
@@ -149,7 +149,7 @@ final class Redevelop {
             BlockPos a=at(x,z);
             boolean near=roadside(x,z);
             if(RoadCut.walk(old)||near)edits.putIfAbsent(a.asLong(),world.getBlockState(a));
-            if(near||s.mode==1&&RoadCut.walk(old)&&!RoadCut.walk(b))clear.add(a);
+            if(near||s.mode==1&&RoadCut.walk(old)&&(s.river()||!RoadCut.walk(b)))clear.add(a);
         });
         for(var e:cuts.entrySet()){
             int x=e.getKey().x(),z=e.getKey().z();

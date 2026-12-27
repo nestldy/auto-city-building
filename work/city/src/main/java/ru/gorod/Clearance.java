@@ -12,7 +12,7 @@ final class Clearance {
         return s.replace&&supports(s);
     }
     static boolean supports(Settings s){
-        return s.building()||s.mode==1&&!s.river()||s.arena()||s.lots();
+        return s.building()||s.mode==1||s.arena()||s.lots();
     }
     // Adjacent logs schedule an update of leaf distance. That property can
     // change between validation and placement without any player editing a block.
@@ -41,7 +41,7 @@ final class Clearance {
         p.forEach((x,y,z,b)->{
             if(y<0||b.equals("cave_air"))return;
             if(y==0&&s.mode==1&&!s.special()&&!RoadCut.road(b)&&!b.equals("moss_block")&&!b.equals("red_terracotta"))return;
-            int h=y==0?(s.mode==1?6:s.mode==2&&RoadCut.road(b)?5:2):y;
+            int h=y==0?(s.river()?3:s.mode==1?6:s.mode==2&&RoadCut.road(b)?5:2):y;
             heights.merge(new RoadCut.Cell(x,z),h,Math::max);
         });
         heights.forEach((c,h)->{

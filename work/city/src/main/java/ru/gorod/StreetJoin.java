@@ -8,19 +8,29 @@ import ru.gorod.StreetEnds.End;
 
 /** Detect open road sections in world coordinates, including streets built before the journal existed. */
 final class StreetJoin {
-    private static final int SNAP=3, MAX=25;
+    private static final int MAX=25;
     private record Port(End at,Settings street){}
     record Bridge(int shift,int distance,Settings other,int cap){}
     record Side(Settings branch,RoadLinks.Link link){}
     private final World world;
     private final BlockPos origin;
     private final int turn;
-    StreetJoin(World world,BlockPos origin,int turn){this.world=world;this.origin=origin;this.turn=turn;}
-    String get(End e,int x,int z){return RoadLinks.get(world,origin,turn,e,x,z);}
+    private final java.util.Map<Long,String> prior;
+    StreetJoin(World world,BlockPos origin,int turn){this(world,origin,turn,java.util.Map.of());}
+    StreetJoin(World world,BlockPos origin,int turn,java.util.Map<Long,String> prior){
+        this.world=world;this.origin=origin;this.turn=turn;this.prior=prior;
+    }
+    String get(End e,int x,int z){
+        if(!prior.isEmpty()){
+            var old=prior.get(AutoWalk.at(origin,turn,e.x(x,z),e.z(x,z)).asLong());
+            if(old!=null)return old;
+        }
+        return RoadLinks.get(world,origin,turn,e,x,z);
+    }
     boolean road(End e,int x,int z){return RoadCut.road(get(e,x,z));}
     static int radius(Settings s){return Streets.width(s)/2-s.walk;}
     // Scan from a lane, not the median, and permit a single bordered divider.
-    private int edge(End e,int x,int dir){
+    int edge(End e,int x,int dir){
         for(int i=0;i<27;i++,x+=dir){
             if(road(e,x+dir,0))continue;
             if(RoadCut.divider(get(e,x+dir,0))&&RoadLinks.marking(get(e,x,0))&&RoadLinks.marking(get(e,x+dir*2,0)))continue;
@@ -31,7 +41,7 @@ final class StreetJoin {
     private Port port(End scan,int u){
         if(!road(scan,u,0)||road(scan,u,1))return null;
         int left=edge(scan,u,-1),right=edge(scan,u,1),rad=(right-left)/2,mid=left+rad;
-        if(left+2*rad!=right||rad<2||rad>13||rad%2==1&&rad%4!=1)return null;
+        if(left+2*rad!=right||!validRadius(rad))return null;
         var e=new End(scan.x(mid,0),scan.z(mid,0),scan.r());
         if(road(e,1,1)||road(e,-1,1))return null;
         int good=0,border=0,paint=0,gray=0;
@@ -89,35 +99,87 @@ final class StreetJoin {
         }
         return 0;
     }
+    // A closed X/T arm leaves a transverse kerb, a solid line and a clear
+    // intersection behind it. Infer its centre from a bounded edge or a zebra.
+    private Port closedArm(End face,int shiftLimit){
+        if(!RoadCut.paint(get(face,0,0))||!RoadCut.walk(get(face,0,1)))return null;
+        for(int i=1;i<=4;i++)if(!RoadCut.asphalt(get(face,0,-i)))return null;
+        int left=0,right=0;
+        while(left<30&&RoadCut.paint(get(face,-left-1,0)))left++;
+        while(right<30&&RoadCut.paint(get(face,right+1,0)))right++;
+        // Open neighbouring arms can shorten the line by one block at a corner.
+        boolean a=cornerLine(face,-left),b=cornerLine(face,right);
+        if(!a&&!b||left+right<4||left+right>28)return null;
+        int r=(left+right+1)/2;
+        if(!a||!b){
+            if((left+right)%2!=0&&r%2!=0&&r%4!=1)r--;
+        }
+        if(!validRadius(r))return null;
+        int mid=a?r-left:right-r;
+        if(Math.abs(mid)>shiftLimit)return null;
+        for(int u=-r+1;u<r;u++){
+            if(!RoadCut.paint(get(face,u+mid,0))||!RoadCut.walk(get(face,u+mid,1)))return null;
+            for(int j=2;j<=4;j++)if(!RoadCut.walk(get(face,u+mid,j)))return null;
+        }
+        Settings old=Catalog.fresh(1,11);
+        old.lanes=r/2;old.divider=r%2;old.walk=3;old.bend=3;old.length=2*(r+7)+1;
+        old.marking=old.divider==0?0:1;old.speed=3;old.paveGap=0;
+        return new Port(new End(face.x(mid,0),face.z(mid,0),face.r()),old);
+    }
+    private boolean cornerLine(End face,int edge){
+        for(int j=1;j<=4;j++)if(!RoadCut.paint(get(face,edge,-j)))return false;
+        return true;
+    }
+    static boolean validRadius(int r){return r>=2&&r<=13&&((r&1)==0||r%4==1);}
+    static int tolerance(Settings s){return Math.clamp(radius(s)/2,4,6);}
+
     Bridge ahead(Settings s,End e){
-        int rad=radius(s);
-        for(int j=1;j<=MAX;j++){
+        int rad=radius(s),limit=tolerance(s);
+        int overlap=Math.min(14,StreetEnds.depth(s,e));
+        for(int j=-overlap;j<=MAX+7;j++){
             End back=new End(e.x(0,j),e.z(0,j),(e.r()+2)&3);
-            int seed=road(back,0,0)?0:road(back,1,0)?1:road(back,-1,0)?-1:road(back,2,0)?2:road(back,-2,0)?-2:99;
-            if(seed==99)continue;
-            var hit=port(back,seed);
+            int seed=0;
+            while(!road(back,seed,0)&&Math.abs(seed)<=limit)seed=seed>0?-seed:1-seed;
+            if(Math.abs(seed)>limit)continue;
+            var hit=j>=0?closedArm(back,limit):null;
+            if(hit==null)hit=port(back,seed);
             if(hit==null){
+                if(j>MAX)break;
                 End tip=new End(back.x(seed,0),back.z(seed,0),back.r());
                 int n=rounded(tip,rad);
-                if(n==0||!open(e,j,rad,-seed))return null;
-                return new Bridge(-seed,j,s,n);
+                if(n!=0&&open(e,j,rad,-seed))return new Bridge(-seed,j,s,n);
+                if(j>0&&road(back,0,0)&&!road(back,0,1))return null;
+                continue;
             }
             int shift=Plan.rx(hit.at.x()-e.x(),hit.at.z()-e.z(),-e.r());
-            if(Math.abs(shift)>SNAP||rad!=radius(hit.street)||!open(e,j,rad,shift))return null;
-            return new Bridge(shift,j,hit.street,0);
+            boolean closed=StreetEnds.junction(hit.street);
+            if(Math.abs(shift)>limit||Math.abs(rad-radius(hit.street))>1||(!closed&&j>MAX)||!open(e,j,Math.min(rad,radius(hit.street)),shift))return null;
+            return new Bridge(shift,closed?j-7:j,hit.street,0);
         }
         return null;
     }
     BlockPos snap(Settings s){
-        if(s.mode!=1||s.bend!=0||s.edits.length>0)return origin;
-        int best=Integer.MAX_VALUE,dx=0,dz=0;
+        if(s.mode!=1||s.special()||s.path()||s.edits.length>0)return origin;
+        int bestX=Integer.MAX_VALUE,bestZ=Integer.MAX_VALUE,dx=0,dz=0;
+        int forwardX=0,forwardZ=0;
         for(var e:RoadLinks.ends(s)){
             Bridge b=ahead(s,e);
-            if(b==null||b.distance>=best)continue;
-            best=b.distance;
-            dx=Plan.rx(b.shift,0,e.r());dz=Plan.rz(b.shift,0,e.r());
+            if(b==null)continue;
+            int cost=Math.abs(b.distance)+2*Math.abs(b.shift);
+            if((e.r()&1)==0&&cost<bestX){
+                dx=Plan.rx(b.shift,0,e.r());bestX=cost;
+                forwardZ=Plan.rz(0,Math.min(0,b.distance-1),e.r());
+            }
+            if((e.r()&1)!=0&&cost<bestZ){
+                dz=Plan.rz(b.shift,0,e.r());bestZ=cost;
+                forwardX=Plan.rx(0,Math.min(0,b.distance-1),e.r());
+            }
         }
-        return origin.add(dx,0,dz);
+        if(StreetEnds.junction(s)){
+            if(bestX==Integer.MAX_VALUE)dx=forwardX;
+            if(bestZ==Integer.MAX_VALUE)dz=forwardZ;
+        }
+        return AutoWalk.at(origin,turn,dx,dz);
     }
 
     // Infer the phase in older worlds from six consecutive dashes/gaps,
@@ -171,13 +233,19 @@ final class StreetJoin {
     void bridge(Plan p,Settings s,End e,Bridge b,boolean existing){
         if(!existing)StreetEnds.open(p,s,e);
         int rad=radius(s),d=b.distance;
+        if(b.cap==0&&StreetEnds.junction(b.other)){
+            var arm=new End(e.x(b.shift,d),e.z(b.shift,d),(e.r()+2)&3);
+            StreetEnds.open(p,b.other,arm);
+            if(StreetEnds.shortLink(p,s,e,b.other,arm,d,b.shift)||d<=1)return;
+        }
         End other=new End(e.x(b.shift,d),e.z(b.shift,d),(e.r()+2)&3);
-        int start=existing&&terminal(e,rad)?-3:0,finish=d+(b.cap>0?b.cap:terminal(other,rad)?3:0);
+        int start=existing&&terminal(e,rad)?-3:Math.min(0,d),finish=d+(b.cap>0?b.cap:b.distance>0&&terminal(other,rad)?3:-1);
+        if(b.cap==0&&StreetEnds.junction(b.other))finish=d-1;
         int width=rad+Math.min(s.walk,b.other.walk);
         var road=new Streets(p,s);
         int along=StreetEnds.atEnd(s,e,p),sign=NetworkFit.sign(e);
         for(int j=start;j<=finish;j++){
-            int center=Math.round((float)b.shift*Math.clamp(j,0,d)/d);
+            int center=d<=0?0:Math.round((float)b.shift*Math.clamp(j,0,d)/d);
             int h=j<=0||j>=d?rad:width;
             for(int i=-h;i<=h;i++){
                 int x=e.x(i+center,j),z=e.z(i+center,j);
@@ -209,7 +277,9 @@ final class StreetJoin {
                     if(port==null)break;
                     var end=port.at;
                     int mid=end.z(),u=radius(port.street);
-                    if(mid-u<2||mid+u>=main.length-2||mid-u<=last)break;
+                    if(mid< -3||mid>main.length+2||mid-u<=last)break;
+                    boolean corner=mid-u<2||mid+u>=main.length-2;
+                    if(corner&&(rad!=u||d<=rad+1||Math.max(mid,main.length-1-mid)<Streets.width(main)+3))break;
                     if(!open(end,d-rad,u,0))break;
                     out.add(new Side(port.street,new RoadLinks.Link(end,d,main)));
                     last=mid+u;k=Math.max(k,last);
@@ -218,6 +288,12 @@ final class StreetJoin {
             }
         }
         return out;
+    }
+    static boolean applySide(Plan p,Settings main,Side side){
+        if(RoadLinks.corner(p,main,side.branch,side.link))return true;
+        int r=radius(side.branch),z=side.link.end().z();
+        if(z-r<2||z+r>=main.length-2)return false;
+        RoadLinks.attach(p,side.branch,side.link);return true;
     }
     RoadLinks.Patch repair(){
         RoadLinks.Patch best=null;
@@ -233,6 +309,7 @@ final class StreetJoin {
                 if(Math.abs(mid)>radius(a)+4)continue;
                 Bridge gap=ahead(a,e);
                 var joint=gap==null?RoadLinks.probe(world,origin,turn,a,e):null;
+                if(gap!=null&&gap.distance<=0)continue;
                 if(gap==null&&(joint==null||joint.center()<=radius(joint.through())||
                     !open(e,joint.center()-radius(joint.through()),radius(a),0)))continue;
                 int dist=gap==null?joint.center()-radius(joint.through()):gap.distance;

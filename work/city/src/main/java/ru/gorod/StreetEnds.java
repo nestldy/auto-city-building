@@ -95,9 +95,8 @@ final class StreetEnds {
                     if(junction(s)){
                         if(j==n&&a<=r)p.set(x,0,z,s.marking==2?material[13]:material[15]);
                         else if(j<n){
-                            // Closed arms keep a cross pavement and a reserved green strip behind it.
-                            boolean green=n-j>Math.max(4,s.walk)&&a>=2&&a<r&&j>0;
-                            p.set(x,0,z,j==n-1?material[14]:green?"grass_block":material[12]);
+                            // A closed arm has a continuous, level pavement right up to the kerb.
+                            p.set(x,0,z,j==n-1?material[14]:material[12]);
                         }
                         if(j<n&&a<=r+1)for(int y=1;y<=10;y++)p.set(x,y,z,"air");
                     }else if(a<=r){
@@ -110,6 +109,37 @@ final class StreetEnds {
             }
         }
         StreetLights.prune(p);
+    }
+    // Two very close junctions share one crossing. Do not start a divider or
+    // change the lane width in the middle of its stripes.
+    static boolean shortLink(Plan p,Settings s,End near,Settings old,End far,int gap,int shift){
+        if(!junction(s)||!junction(old)||shift!=0)return false;
+        int a=-depth(s,near),b=gap+depth(old,far);
+        if(b-a<8||b-a>17)return false;
+        int mid=Math.floorDiv(a+b,2);
+        int ra=Streets.width(s)/2-s.walk,rb=Streets.width(old)/2-old.walk;
+        if(Math.abs(ra-rb)>1)return false;
+        String[] now=Buildings.palette(s),then=Buildings.palette(old);
+        boolean zebra=s.crosswalk||old.crosswalk;
+        for(int j=a+1;j<b;j++){
+            int t=j-mid;
+            boolean first=ra>rb?t<=-3:t<=2;
+            var materials=first?now:then;
+            int r=first?ra:rb,walk=first?s.walk:old.walk;
+            for(int u=-r-walk;u<=r+walk;u++){
+                int x=near.x(u,j),z=near.z(u,j),d=Math.abs(u);
+                if(d>r){
+                    if(j-a>=3&&b-j>=3)p.set(x,0,z,d==r+1?materials[14]:materials[12]);
+                    continue;
+                }
+                boolean edge=d==r&&j-a>1&&b-j>1&&(first?s:old).marking!=2;
+                boolean crossing=zebra&&Math.abs(t)<=1&&d<r&&d%2==1;
+                boolean stop=zebra&&Math.abs(t)==2&&u*t>0&&d<r;
+                p.set(x,0,z,materials[edge||crossing||stop?15:13]);
+                if(u==0&&p.get(x,1,z).contains("_leaves"))p.set(x,1,z,"air");
+            }
+        }
+        p.note("Общий переход");return true;
     }
     static void open(Plan p,Settings s,End e){
         if(s.motorBridge())return;

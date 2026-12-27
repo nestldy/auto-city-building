@@ -156,7 +156,8 @@ public final class Gorod implements ModInitializer {
                 message(player,"Соединяю парковку с улицей. Доступна отмена.");return;
             }
             if(packet.action()==Request.CONNECT){
-                var patch=RoadLinks.repair(world,packet.origin());
+                var patch=BendJoin.repair(log,packet.origin());
+                if(patch==null)patch=RoadLinks.repair(world,packet.origin());
                 if(patch==null){message(player,"Наведи прицел на разрыв между дорогами. Проверь высоту и ширину проезда.");return;}
                 var road=patch.branch();var join=patch.link();var plan=patch.plan();
                 var req=new Request(false,packet.origin(),0,road,true);
@@ -190,6 +191,11 @@ public final class Gorod implements ModInitializer {
                 BlockPos snap=new StreetJoin(world,packet.origin(),packet.rotation()).snap(s);
                 if(!snap.equals(packet.origin()))packet=new Request(false,snap,packet.rotation(),s);
             }
+            RiverJoin river=null;
+            if(packet.action()==Request.BUILD&&!packet.repair()&&s.river()&&!s.path()&&s.edits.length==0){
+                river=RiverJoin.fit(world,packet.origin(),packet.rotation(),s);
+                packet=new Request(false,river.site(),packet.rotation(),s);
+            }
             Materials.validate(s);
             if(packet.repair())s.speed=3;
             boolean imported=base!=null&&base.imported;
@@ -200,6 +206,7 @@ public final class Gorod implements ModInitializer {
                 plan=Regions.plan(base,false);Parts.apply(plan,s);
                 if(plan.size()==0)throw new IllegalArgumentException("Пустую постройку сохранить нельзя.");
             }else plan=packet.repair()?new Plan():Projects.generate(s);
+            if(river!=null)river.fill(plan,s);
             if(packet.action()==Request.BUILD&&!packet.repair()&&!imported){
                 var aligned=NetworkFit.align(log,packet,plan);
                 if(aligned!=packet){packet=aligned;plan=Projects.generate(s);}
@@ -230,7 +237,11 @@ public final class Gorod implements ModInitializer {
                 survey.fitFurniture();
                 if(!joins.isEmpty())LampRepair.cut(world,packet,plan,joins);
             }
-            if(!packet.repair()&&!imported&&Clearance.enabled(s))Clearance.prepare(world,packet,plan,joins);
+            if(!packet.repair()&&!imported&&Clearance.enabled(s)){
+                if(s.river())new Redevelop(world,packet,plan,joins).survey();
+                Clearance.prepare(world,packet,plan,joins);
+                if(s.river()&&!joins.isEmpty())LampRepair.cut(world,packet,plan,joins);
+            }
             var sidewalks=new java.util.HashSet<Long>();
             int extra=s.special()&&!packet.repair()||imported||s.mode==5&&!packet.repair()?0:AutoWalk.expand(world,plan,packet,joins,sidewalks);
             Map<Long,BlockState> restore=new HashMap<>();
@@ -305,6 +316,8 @@ public final class Gorod implements ModInitializer {
             if(matched.contains(e))continue;
             var bridge=scan.ahead(s,e);
             if(bridge!=null){scan.bridge(p,s,e,bridge,false);continue;}
+            var bend=BendJoin.find(scan,s,e);
+            if(bend!=null){bend.apply(p,s);continue;}
             RoadLinks.Link best=null;
             for(Build old:previous){
                 if(!old.road||old.street.bend!=0||old.street.edits.length>0||old.world!=world||old.y0!=site.getY()||((old.turn-r-e.r())&1)==0)continue;
@@ -343,7 +356,7 @@ public final class Gorod implements ModInitializer {
         if(s.mode!=1||s.bend!=0)return edits;
         NetworkFit.branches(packet,p,previous);
         for(var side:scan.sides(s)){
-            RoadLinks.attach(p,side.branch(),side.link());
+            if(!StreetJoin.applySide(p,s,side))continue;
             RoadLinks.permit(world,site,r,p,side.branch(),side.link(),edits);
         }
         for(Build old:previous){

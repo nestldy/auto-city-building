@@ -76,6 +76,41 @@ final class RoadLinks {
     static Patch repair(World w,BlockPos target){
         return new StreetJoin(w,target,0).repair();
     }
+    // A perpendicular stub reaching the last lane-width of a straight road is
+    // an elbow, not a second parking exit or an incomplete T. Both tangents
+    // meet the arc on the original centre lines, in the new street's coordinates.
+    static boolean corner(Plan p,Settings main,Settings branch,Link link){
+        if(main.bend!=0||main.mode!=1||main.special()||branch.special())return false;
+        int rad=StreetJoin.radius(main),h=rad+main.walk;
+        if(rad!=StreetJoin.radius(branch))return false;
+        int axis=link.end.z(),far=main.length-1,along=axis>far/2?1:-1;
+        int end=along>0?far:0;
+        int tail=(end-axis)*along;
+        int side=Integer.signum(link.end.x()),distance=Math.abs(link.end.x());
+        if(tail< -3||tail>rad+2||distance<=rad+1||Math.abs(axis-(far-end))<h*2+4)return false;
+        int curve=Math.min(distance-1,h+2);
+        var painter=new Streets(p,main);
+        var tip=new End(0,end,along>0?0:2);
+        StreetEnds.open(p,main,tip);
+        for(int v=-curve;v<=Math.max(tail,h);v++)for(int u=-h;u<distance;u++){
+            int x=u*side,z=axis+v*along;
+            boolean arc=u<curve;
+            double offset=arc?Math.hypot(curve-u,v+curve)-curve:v;
+            int across=(int)Math.round(offset);
+            if(!arc&&Math.abs(v)>h)continue;
+            boolean inside=Math.abs(across)<=h;
+            if(!inside&&p.get(x,0,z).equals("air"))continue;
+            for(int y=1;y<=11;y++)if(!p.get(x,y,z).equals("air"))p.set(x,y,z,"air");
+            if(!inside){p.set(x,0,z,"air");continue;}
+            double angle=arc?Math.atan2(v+curve,curve-u):Math.PI/2;
+            double t=(curve+across)*angle+(arc?0:u-curve);
+            int station=axis+along*((int)Math.round(t)-curve);
+            String tile=painter.material(across,station,false);
+            p.set(x,0,z,tile);
+            if(main.divider==3&&across==0&&tile.equals("moss_block"))p.set(x,1,z,"azalea_leaves[persistent=true]");
+        }
+        p.note("Угловые примыкания");return true;
+    }
     static void attach(Plan p,Settings s,Link link){
         var e=link.end;int c=link.center;
         var through=link.through;

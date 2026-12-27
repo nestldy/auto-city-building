@@ -111,7 +111,11 @@ final class Driveways {
     private Plan.Gate detect(int x,int z,int dir){
         var g=new Plan.Gate(x,z,dir,2,"gray_concrete","white_concrete",false);
         if(!RoadCut.road(ground(g,0,0))||RoadCut.road(ground(g,0,1))||!passable(ground(g,0,1)))return null;
-        if(!RoadCut.road(ground(g,-2,0))||!RoadCut.road(ground(g,2,0)))return null;
+        // A painted edge parallel to the street is not a five-wide parking gate.
+        // Never use paint as the surface of an inferred driveway.
+        int mouth=0;
+        for(int u=-2;u<=2;u++)if(RoadCut.asphalt(ground(g,u,0)))mouth++;
+        if(mouth<4)return null;
         for(int k=-2;k<=2;k++)if(RoadCut.road(ground(g,k,1)))return null;
         int dark=0,painted=0;
         for(int v=0;v>=-5;v--){
@@ -136,8 +140,24 @@ final class Driveways {
         }
         if(stripes<1&&(painted<1||painted>3))return null;
         if(newStreet&&stripes<2)return null;
-        String pavement=ground(g,0,0);
-        String asphalt=RoadCut.asphalt(pavement)?pavement:ground(g,1,0);
+        if(newStreet){
+            // Closed or unmarked roads can also end on a zebra. Require stall-length
+            // stripes on both sides of the aisle, not fragments of a dashed line.
+            for(int side:new int[]{-1,1}){
+                boolean row=false;
+                for(int v=0;v>=-14&&!row;v--){
+                    int run=0;
+                    for(int k=3;k<=9;k++){
+                        run=RoadCut.paint(ground(g,side*k,v))?run+1:0;
+                        if(run>=4){row=true;break;}
+                    }
+                }
+                if(!row)return null;
+            }
+        }
+        String asphalt=ground(g,0,0);
+        if(!RoadCut.asphalt(asphalt))asphalt=ground(g,1,0);
+        if(!RoadCut.asphalt(asphalt))return null;
         int half=2;
         if(!newStreet&&painted>0){
             boolean wide=true;

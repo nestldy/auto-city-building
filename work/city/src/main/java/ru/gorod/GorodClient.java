@@ -301,7 +301,7 @@ public final class GorodClient implements ClientModInitializer {
     private static Plan joined,edgeSource;
     private static int links;
     private static BlockPos rawSite,snapped;
-    private static Plan snapSource;
+    private static Plan snapSource,riverPreview;
     private static int snapTurn;
     private static BlockPos edgePos;
     private static int edgeTurn,stationary,tiles,trimmed;
@@ -313,7 +313,7 @@ public final class GorodClient implements ClientModInitializer {
     static void cancel(){
         clearEdges();
         importing=paving=false;firstCorner=hoverCorner=null;corners.clear();region=null;areaSize=0;
-        editing=false;pin=null;origin=null;plan=null;snapSource=null;Ghost.hide();
+        editing=false;pin=null;origin=null;plan=null;snapSource=riverPreview=null;Ghost.hide();
         fixed=new int[0];if(settings.edits.length==0)settings.route=new int[0];routeInvalid=false;
     }
     static void randomize(){
@@ -415,12 +415,25 @@ public final class GorodClient implements ClientModInitializer {
         int dx=-centre();
         int dz=settings.mode==2?-(plan.minZ()+plan.maxZ())/2:0;
         origin=at.add(Plan.rx(dx,dz,rot),0,Plan.rz(dx,dz,rot));
-        if(settings.mode==1&&!settings.special()&&settings.bend==0&&settings.edits.length==0){
+        if(settings.mode==1&&!settings.special()&&!settings.path()&&settings.edits.length==0){
             if(plan!=snapSource||rot!=snapTurn||!origin.equals(rawSite)||stationary%20==18){
                 snapSource=plan;snapTurn=rot;rawSite=origin;
                 snapped=new StreetJoin(c.world,origin,rot).snap(settings);
             }
             origin=snapped;
+        }
+        if(settings.river()&&!settings.path()&&settings.edits.length==0){
+            if(plan!=snapSource||rot!=snapTurn||!origin.equals(rawSite)||stationary%20==18){
+                snapSource=plan;snapTurn=rot;rawSite=origin;
+                var fit=RiverJoin.fit(c.world,origin,rot,settings);
+                snapped=fit.site();riverPreview=fit.extend()?plan.fork():plan;fit.fill(riverPreview,settings);
+            }
+            origin=snapped;
+            if(edgeSource!=plan||edgeTurn!=rot||!origin.equals(edgePos)){
+                clearEdges();edgeSource=plan;edgePos=origin;edgeTurn=rot;
+            }
+            stationary++;
+            Ghost.show(riverPreview,origin,rot,false);return;
         }
         if(edgeSource!=plan||edgeTurn!=rot||!origin.equals(edgePos)){
             clearEdges();edgeSource=plan;edgePos=origin;edgeTurn=rot;
@@ -434,6 +447,11 @@ public final class GorodClient implements ClientModInitializer {
                     if(joined==null)joined=plan.fork();
                     scan.bridge(joined,settings,e,bridge,false);links++;continue;
                 }
+                var bend=BendJoin.find(scan,settings,e);
+                if(bend!=null){
+                    if(joined==null)joined=plan.fork();
+                    bend.apply(joined,settings);links++;continue;
+                }
                 var joint=RoadLinks.probe(c.world,origin,rot,settings,e);
                 if(joint==null)continue;
                 if(settings.mode==2&&joint.center()<Streets.width(joint.through())/2-joint.through().walk)continue;
@@ -444,7 +462,7 @@ public final class GorodClient implements ClientModInitializer {
             }
             for(var side:scan.sides(settings)){
                 if(joined==null)joined=plan.fork();
-                RoadLinks.attach(joined,side.branch(),side.link());links++;
+                if(StreetJoin.applySide(joined,settings,side))links++;
             }
             if(!plan.gates.isEmpty()){
                 if(joined==null)joined=plan.fork();
