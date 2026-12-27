@@ -50,6 +50,7 @@ final class Transport {
         }else if(group==2){
             s.tracks=new int[]{1,2,2,2,3,2}[id];s.walk=id==3?9:6;s.canopy=id!=3;
             s.lanes=2;
+            if(id==3){s.autoProfile=true;profile(s,0);}
         }else if(group==3){
             s.deckHeight=new int[]{5,6,7,5,5,3}[id];s.span=id==2?13:20;
             s.walk=id<2?3:id<4?2:id==4?3:2;s.lanes=2;

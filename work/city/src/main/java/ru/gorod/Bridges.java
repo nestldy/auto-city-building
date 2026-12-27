@@ -2,11 +2,18 @@ package ru.gorod;
 
 /** Both approaches end at grade. The same profile paints a road and its bridge. */
 final class Bridges {
+    static int ramp(Settings s){
+        return Math.min((s.length-8)/2,s.deckHeight*(s.byRail()?5:2));
+    }
+    static int level(Settings s,int z){
+        int rise=Math.min(s.deckHeight,(s.length-8)/2),t=Math.min(z,s.length-1-z);
+        return Math.min(rise,t*rise/ramp(s));
+    }
     static void make(Plan p,Settings s){
         int kind=s.variant,len=s.length,half=Transport.width(s)/2;
         boolean highway=kind<2,rail=s.byRail(),wood=kind==5;
         int rise=Math.min(s.deckHeight,(len-8)/2);
-        int ramp=Math.min((len-8)/2,rise*2);
+        int ramp=ramp(s);
         int far=len-1-ramp, run=far-ramp,count=Math.max(1,(int)Math.round((double)run/s.span));
         var m=Buildings.palette(s);p.palette(m);
         String stone=wood?"stripped_spruce_log":kind==1?"bricks":"stone_bricks";
@@ -32,7 +39,7 @@ final class Bridges {
                 if(y>0)p.set(x,y-1,z,beam);
                 if(t<ramp&&y>1&&(a==half||t%4==0))p.fill(x,0,z,x,y-2,z,stone);
                 if(rail&&a<=reach+1&&Railway.steel(x+reach))
-                    p.set(x,y+1,z,Railway.STEEL);
+                    p.set(x,y+1,z,t<ramp&&(2*t*rise/ramp)%2==1?"polished_andesite":Railway.STEEL);
                 if(t>=ramp&&(kind==0||kind==2)){
                     int arch=(int)Math.round((rise-2)*(1-Math.sqrt(Math.max(0,1-Math.pow(1-fraction,2)))));
                     if(arch>=1)p.fill(x,rise-1-arch,z,x,rise-2,z,stone);

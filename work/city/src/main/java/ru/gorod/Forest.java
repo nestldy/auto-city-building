@@ -36,6 +36,38 @@ final class Forest {
     }
     static boolean active(Settings s){return s.mode==5&&s.space>=START;}
     static Model current(Settings s){return model(s.space-START);}
+    static final String[] species={"Дуб","Ель","Берёза","Сакура"};
+    static void grove(Plan p,Settings s){
+        var rng=new java.util.Random(s.seed);
+        var main=current(s);
+        int height=main.height(s),span=main.breadth(height,s.treeSpan);
+        var chosen=new java.util.ArrayList<Integer>();
+        for(int i=0;i<species.length;i++)if((s.forestMix&(1<<i))!=0)chosen.add(i);
+        int cells=s.rowCount*(s.density+1);
+        int step=Math.max(4,span+s.clearX),jitter=Math.max(1,step/5);
+        for(int i=0;i<cells;i++){
+            if(i%chosen.size()==0)java.util.Collections.shuffle(chosen,rng);
+            String kind=species[chosen.get(i%chosen.size())];
+            int percent=s.forestMin+rng.nextInt(s.forestMax-s.forestMin+1);
+            int h=Math.max(3,Math.round(height*percent/100f)),diam=Math.max(3,Math.round(span*percent/100f));
+            var candidates=new java.util.ArrayList<Model>();
+            for(var model:all)if(model.name.startsWith(kind+" ")&&model.maxHeight()>=h&&model.maxSpan()>=diam)candidates.add(model);
+            if(candidates.isEmpty())for(var model:all)if(model.name.startsWith(kind+" "))candidates.add(model);
+            var model=candidates.get(rng.nextInt(candidates.size()));
+            var tree=model.make(h,diam);
+            if(p.size()+tree.size()>260000)throw new IllegalArgumentException("Уменьши размер или число деревьев");
+            int x=(i%s.rowCount)*step-(s.rowCount-1)*step/2+rng.nextInt(-jitter,jitter+1);
+            int z=i/s.rowCount*step+rng.nextInt(-jitter,jitter+1);
+            int turn=rng.nextInt(4);
+            var piece=new Plan();piece.paste(tree,x,0,z,turn);
+            var group=new java.util.ArrayList<StreetLights.Part>();
+            piece.forEach((u,y,v,id)->{
+                if(p.get(u,y,v).equals("air")||!id.contains("_leaves"))p.set(u,y,v,id);
+                group.add(new StreetLights.Part(u,y,v,id));
+            });
+            p.fixtures.add(group);p.note(kind);
+        }
+    }
     static void resize(Settings s,int step){
         if(!active(s)){s.detail+=step;return;}
         var m=current(s);

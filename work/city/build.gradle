@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom-remap' version '1.14.10'
 }
 
-version = '1.9.1+1.21.11'
+version = '1.10.0+1.21.11'
 group = 'ru.gorod'
 
 dependencies {
@@ -17,3 +17,18 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release = 21
 }
+
+// Check the actual road generator against block snapshots without starting a game.
+sourceSets {
+    junctionChecks {
+        compileClasspath = files(sourceSets.main.output, sourceSets.main.compileClasspath)
+        runtimeClasspath = files(output, sourceSets.main.runtimeClasspath)
+    }
+}
+tasks.register('checkJunctions', JavaExec) {
+    dependsOn junctionChecksClasses
+    classpath = sourceSets.junctionChecks.runtimeClasspath
+    mainClass = 'ru.gorod.JunctionCheck'
+    maxHeapSize = '640m'
+}
+tasks.named('check') { dependsOn 'checkJunctions' }

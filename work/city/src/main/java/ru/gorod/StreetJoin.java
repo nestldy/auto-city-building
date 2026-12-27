@@ -295,6 +295,162 @@ final class StreetJoin {
         if(z-r<2||z+r>=main.length-2)return false;
         RoadLinks.attach(p,side.branch,side.link);return true;
     }
+    // A through road has no "last" asphalt row. Read its two shoulders
+    // independently, beyond the crosswalks, even if a newer sidewalk hides
+    // the middle or the journal belongs to another player.
+    record Axis(int centre,Settings street){}
+    private Axis section(int across,int along,int dir){
+        var e=new End(Plan.rx(across,along,dir),Plan.rz(across,along,dir),dir);
+        if(!road(e,0,0))return null;
+        int left=edge(e,0,-1),right=edge(e,0,1),rad=(right-left)/2;
+        if(left+2*rad!=right||!validRadius(rad))return null;
+        int mid=left+rad;
+        if(!RoadLinks.marking(get(e,left,0))||!RoadLinks.marking(get(e,right,0)))return null;
+        int asphalt=0;
+        for(int i=left+1;i<right;i++){
+            if(RoadCut.asphalt(get(e,i,0)))asphalt++;
+            else if(!road(e,i,0)&&(i!=mid||!RoadCut.divider(get(e,i,0))))return null;
+        }
+        if(asphalt<rad)return null;
+        Settings s=new Settings();Transport.preset(s,0,get(e,left,0).equals("polished_diorite")?4:0);
+        s.speed=3;s.paveGap=0;s.walk=0;s.lanes=rad/2;
+        for(int i=1;i<=6;i++){
+            if(!RoadCut.walk(get(e,left-i,0))||!RoadCut.walk(get(e,right+i,0)))break;
+            s.walk++;
+        }
+        if(rad%2==1)s.divider=get(e,mid,0).equals("moss_block")?2:1;
+        s.marking=get(e,mid+(rad%2==1?1:rad%4==0?0:2),0).equals("yellow_concrete")?1:0;
+        if(get(e,left-1,0).equals("red_terracotta"))s.variant=5;
+        return new Axis(across+mid,s);
+    }
+    private Axis through(int centre,int along,int dir,int half){
+        Axis result=null;
+        for(int side:new int[]{-1,1}){
+            int good=0;
+            for(int i=7;i<=11;i++){
+                var a=section(centre,along+side*(half+i),dir);
+                if(a==null)a=section(centre+1,along+side*(half+i),dir);
+                if(a==null)continue;
+                if(result==null)result=a;
+                if(result.centre==a.centre&&radius(result.street)==radius(a.street))good++;
+            }
+            if(good<2)return null;
+        }
+        return result;
+    }
+    List<Axis> crossings(Settings s){
+        var out=new ArrayList<Axis>();
+        if(s.mode!=1||s.bend!=0||s.special()||s.edits.length>0)return out;
+        int r=radius(s);
+        // A new segment may begin on the far kerb of an existing T.
+        // NetworkFit will join the two collinear tips across that gap. Include
+        // the gap in the scan, then restore the transverse carriageway last.
+        for(int k=-24;k<s.length+24;k++){
+            var hit=section(k,r+8,1);
+            if(hit==null)continue;
+            int c=hit.centre,u=radius(hit.street);
+            if(c<u+6||c>=s.length-u-6){
+                int side=c<s.length/2?-1:1;
+                if((side<0?-c:c-s.length+1)>u+s.walk+12)continue;
+                int good=0;
+                for(int d=u+7;d<=u+13;d++){
+                    var opposite=section(1,c+side*d,0);
+                    if(opposite!=null&&opposite.centre==0&&radius(opposite.street)==r)good++;
+                }
+                if(good<2)continue;
+                // Don't cut through a building to reach an unrelated street.
+                boolean clear=true;
+                for(int j=side<0?0:s.length-1;side*(c-j)>u;j+=side){
+                    String b=get(new End(0,j,0),0,0);
+                    if(!RoadCut.surface(b)&&!b.equals("grass_block")&&!b.equals("dirt")){clear=false;break;}
+                    var pos=AutoWalk.at(origin,turn,0,j).up(2);
+                    if(!world.isChunkLoaded(pos)){clear=false;break;}
+                    var above=world.getBlockState(pos);
+                    if(!above.isAir()&&!above.isReplaceable()){
+                        String id=RoadLinks.name(above);
+                        if(above.hasBlockEntity()||!(id.endsWith("_log")||id.endsWith("_leaves")||
+                            LampRepair.pole(id)||LampRepair.head(id)||id.equals("iron_trapdoor"))){clear=false;break;}
+                    }
+                }
+                if(!clear)continue;
+            }
+            var both=through(c,0,1,r);
+            if(both==null||both.centre!=c)continue;
+            out.add(both);k=c+u+5;
+        }
+        return out;
+    }
+    private Axis approach(int dir,int sign){
+        Axis best=null;
+        var counts=new java.util.HashMap<Integer,Integer>();
+        for(int d=7;d<=24;d++){
+            for(int offset:new int[]{0,1,-1,3,-3,6,-6,9,-9}){
+                Axis a=section(offset,d*sign,dir);
+                if(a==null||Math.abs(a.centre)>9)continue;
+                int key=32*a.centre+radius(a.street);
+                if(counts.merge(key,1,Integer::sum)>=3&&(best==null||Math.abs(a.centre)<Math.abs(best.centre)))best=a;
+                if(best!=null&&best.centre==0)return best;
+                break;
+            }
+        }
+        return best;
+    }
+    private Axis common(Axis a,Axis b){
+        return a!=null&&b!=null&&Math.abs(a.centre-b.centre)<=1&&radius(a.street)==radius(b.street)?a:null;
+    }
+    RoadLinks.Patch crossingRepair(){return insertion(false,true);}
+    RoadLinks.Patch insertion(boolean allowSingle,boolean zebra){
+        Axis north=approach(0,-1),south=approach(0,1),east=approach(1,-1),west=approach(1,1);
+        Axis v=common(north,south),h=common(east,west);
+        if(h==null&&v==null)return null;
+        if(v==null&&north!=null&&south!=null||h==null&&east!=null&&west!=null)return null;
+        Axis vx=v!=null?v:north!=null?north:south,hz=h!=null?h:east!=null?east:west;
+        int x=vx==null?0:vx.centre,z=hz==null?0:hz.centre;
+        if(!RoadCut.surface(get(new End(x,z,0),0,0)))return null;
+        Settings a=vx==null?null:vx.street,b=hz==null?null:hz.street;
+        if(a!=null)a.crosswalk=zebra;
+        if(b!=null)b.crosswalk=zebra;
+        Plan part=new Plan(),p=new Plan();
+        int turn=0;
+        if(a!=null&&b!=null){
+            if(v!=null&&h!=null)Streets.cross(part,a,b,0);
+            else if(h!=null)Streets.cross(part,a,b,0,north!=null?1:-1);
+            else{Streets.cross(part,b,a,0,east!=null?1:-1);turn=1;}
+        }else{
+            if(!allowSingle)return null;
+            // Keep closed sides flush with the kerb until a branch arrives.
+            var main=a!=null?a:b;turn=a!=null?0:1;
+            var painter=new Streets(part,main);int rad=radius(main);
+            for(int j=-rad-5;j<=rad+5;j++)for(int u=-rad;u<=rad;u++){
+                int dist=Math.abs(j)-rad;
+                String tile=painter.material(u,j,dist>=2&&dist<=4);
+                if(dist<=1&&Math.abs(u)<rad)tile=Buildings.palette(main)[13];
+                if(dist==5&&zebra&&j*u>0)tile=Buildings.palette(main)[15];
+                part.set(u,0,j,tile);
+            }
+        }
+        p.paste(part,x,0,z,turn);
+        if(a!=null&&b!=null){
+            // Paving beside an urban street may extend right up to a building.
+            // Repaint the two carriageways and their turning radii only.
+            int rx=radius(a),rz=radius(b);
+            var centre=new End(x,z,0);
+            p.forEach((u,y,w,tile)->{
+                int dx=Math.abs(u-x),dz=Math.abs(w-z);
+                if(dx<=rx||dz<=rz){
+                    // Outside the stop line each existing approach has its own dash phase.
+                    // Keep intact lane markings, but still fill a broken kerb or a gap.
+                    boolean dash=dz>rz+5&&dx<rx&&(rx-dx)%4==0&&!(a.divider>0&&dx==1)
+                        ||dx>rx+5&&dz<rz&&(rz-dz)%4==0&&!(b.divider>0&&dz==1);
+                    if(dash&&road(centre,u-x,w-z))p.set(u,y,w,"air");
+                    return;
+                }
+                if(!RoadCut.asphalt(tile)||!RoadCut.surface(get(centre,u-x,w-z)))p.set(u,y,w,"air");
+            });
+        }
+        p.note(v!=null&&h!=null?"Перекрёсток":a==null||b==null?"Резерв под перекрёсток":"Т-образный перекрёсток");
+        return new RoadLinks.Patch(a!=null?a:b,null,0,p);
+    }
     RoadLinks.Patch repair(){
         RoadLinks.Patch best=null;
         for(int r=0;r<4;r++)for(int z=-31;z<=3;z++){

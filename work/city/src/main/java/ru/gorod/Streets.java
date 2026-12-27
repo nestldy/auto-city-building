@@ -253,6 +253,13 @@ public final class Streets {
                 double d=dx*line.nx+dz*line.nz;
                 double l=Math.clamp(t,0.0,line.len);
                 double distance=d*d+(t-l)*(t-l);
+                // A short second segment must not project a rounded bank behind
+                // the shared cut plane. Restrict only the local end of a hairpin.
+                if(!loop&&s.river()){
+                    Section a=chain.getFirst(),b=chain.getLast();
+                    if(line.t+l<2*bound&&(z-a.a.z)*a.nx-(x-a.a.x)*a.nz<-.49)continue;
+                    if(total-line.t-l<2*bound&&(z-b.b.z)*b.nx-(x-b.b.x)*b.nz>.49)continue;
+                }
                 if(distance>=(path!=null&&half==0?.50001:(half+.5)*(half+.5)))continue;
                 int index=x-x0+(z-z0)*w;
                 if(index<0||index>=area)continue;
@@ -271,7 +278,9 @@ public final class Streets {
             else if(crossing[i])plan.set(u,0,v,ASPHALT);
             else{
                 int progress=loop?(int)Math.round(along[i]*6*Math.round(total/6)/total):Math.round(along[i]);
-                pave(u,v,Math.round(dist[i]),progress,false);
+                int d=Math.round(dist[i]);
+                if(dashed(d))plan.set(u,0,v,ASPHALT);
+                else pave(u,v,d,progress,false);
             }
         }
         if(network!=null)return;
@@ -289,6 +298,8 @@ public final class Streets {
             }
             return;
         }
+        if(s.marking!=2)for(int lane=1-road;lane<road;lane++)if(dashed(lane))
+            dashes(chain,total,lane,loop,x0,z0,w,crossing);
         if(loop&&s.loop==2){
             int radius=(int)Math.round(points.getFirst().x);
             for(int side:new int[]{-1,1}){
@@ -319,6 +330,46 @@ public final class Streets {
                 break;
             }
         });
+    }
+
+    private boolean dashed(int d){
+        return Math.abs(d)<road&&(road-Math.abs(d))%4==0&&s.marking!=2
+            &&material(d,-s.stripePhase*s.phaseDirection,false).equals(STRIPE)
+            &&material(d,(3-s.stripePhase)*s.phaseDirection,false).equals(ASPHALT);
+    }
+    private static Point offsetPoint(java.util.List<Section> chain,double t,int lane,boolean loop){
+        int lo=0,hi=chain.size()-1;
+        while(lo<hi){int m=(lo+hi)/2;if(chain.get(m+1).t<=t)lo=m+1;else hi=m;}
+        Section e=chain.get(lo),a=lo>0?chain.get(lo-1):loop?chain.getLast():e,
+            b=lo+1<chain.size()?chain.get(lo+1):loop?chain.getFirst():e;
+        double f=Math.clamp((t-e.t)/e.len,0.,1.);
+        Point centre=e.a.to(e.b,f);
+        double x=e.nx+a.nx*(1-f)+b.nx*f,z=e.nz+a.nz*(1-f)+b.nz*f;
+        double scale=lane/Math.max(.5,Math.hypot(x,z));
+        return new Point(centre.x+x*scale,centre.z+z*scale);
+    }
+    // Fit a whole number of periods around the loop. Each dash has exactly
+    // one pixel per step on its major axis, including at the closing seam.
+    private void dashes(java.util.List<Section> chain,double total,int lane,boolean loop,int x0,int z0,int w,boolean[] crossing){
+        double period=loop?total/Math.max(1,Math.round(total/6)):6;
+        double phase=Math.floorMod((1-s.stripePhase)*s.phaseDirection,6)*period/6;
+        for(double c=phase-period;c<=total+period;c+=period){
+            double t1=c-period/6,t2=c+period/6;
+            if(t2<0||t1>total||loop&&(c<0||c>=total-.0001))continue;
+            if(loop&&t1<0)t1+=total;
+            if(loop&&t2>total)t2-=total;
+            Point a=offsetPoint(chain,t1,lane,loop),b=offsetPoint(chain,t2,lane,loop);
+            double dx=b.x-a.x,dz=b.z-a.z,scale=Math.max(Math.abs(dx),Math.abs(dz));
+            if(scale<1.e-6)continue;
+            Point mid=offsetPoint(chain,c,lane,loop);
+            // Quantise around the centre. Rounding both tips first made every
+            // other diagonal stroke one block shorter than its neighbours.
+            for(int j=-1;j<=1;j++){
+                if(!loop&&(c+j<-.01||c+j>total+.01))continue;
+                int u=(int)Math.round(mid.x+j*dx/scale),v=(int)Math.round(mid.z+j*dz/scale),i=u-x0+(v-z0)*w;
+                if(i>=0&&i<crossing.length&&!crossing[i]&&plan.get(u,0,v).equals(ASPHALT))plan.set(u,0,v,STRIPE);
+            }
+        }
     }
 
     // Walk the actual inner and outer kerbs. Their perimeters are different,
@@ -399,7 +450,7 @@ public final class Streets {
                 int delta=north?v-b.road:u-a.road;
                 Streets st=north?a:b;
                 int across=north?x:z;
-                if(delta==5&&st.s.crosswalk&&Math.abs(across)<=st.road&&((north?z:x)*across<0))
+                if(delta==5&&st.s.crosswalk&&Math.abs(across)<=st.road&&(north?z*across>0:x*across<0))
                     p.set(x,0,k,st.STRIPE);
                 else st.pave(x,k,across,north?k:x,delta>=2&&delta<=4);
             }
@@ -445,7 +496,7 @@ public final class Streets {
                 int fromCross = Math.abs(vertical ? dz : dx) - road;
                 String tile;
                 if(fromCross<=0 || Math.abs(across)>road&&Math.abs(dx)+Math.abs(dz)<2*road+4)tile=ASPHALT;
-                else if(fromCross==5&&s.crosswalk&&across<0&&Math.abs(across)<=road)tile=STRIPE;
+                else if(fromCross==5&&s.crosswalk&&(vertical?dz*across>0:dx*across<0)&&Math.abs(across)<=road)tile=STRIPE;
                 else if (fromCross == 1 && Math.abs(across) <= road) tile = ASPHALT;
                 else tile = material(across, vertical ? z : x, fromCross >= 2 && fromCross <= 4);
                 plan.set(x,0,z,tile);

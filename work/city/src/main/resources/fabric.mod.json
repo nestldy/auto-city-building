@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "gorod",
-  "version": "1.9.1+1.21.11",
+  "version": "1.10.0+1.21.11",
   "name": "Город • Архитектор",
   "contributors": ["Exsilit (Tree Repository)"],
   "icon": "assets/gorod/textures/gui/style_0.png",

@@ -17,17 +17,23 @@ final class Railway {
     final Plan p;final Settings s;
     final int edge,half,id,mid;
     final boolean station,crossing,tram;
+    final Streets street;
     final String pavement,ballast,kerb,stripe;
     Railway(Plan p,Settings s){
         this.p=p;this.s=s;edge=(s.tracks-1)*3;half=Transport.width(s)/2;mid=s.length/2;id=s.variant;
         station=s.network==2;crossing=station&&id==3;tram=!station&&id==3;
+        var road=s.copy();road.network=0;road.variant=s.bridgeStyle;
+        street=crossing?new Streets(p,road):null;
         String[] m=Buildings.palette(s);p.palette(m);pavement=m[12];kerb=m[14];stripe=m[15];
         ballast=s.materials[13].isEmpty()?tram?"smooth_stone":id==2?"cobbled_deepslate":"gravel":m[13];
     }
     void cell(int x,int z,int d,int t){
         int u=Math.abs(d),v=Math.abs(t-mid);
-        if(crossing&&v<=6){
-            p.set(x,0,z,v>4?pavement:v==4||v==0&&x%5<2&&x%5>=0?stripe:"gray_concrete");
+        if(crossing&&v<=s.crossingHalf()){
+            String tile=street.material(t-mid,x,false);
+            if(u==edge+2&&v<s.crossingRadius()&&!tile.equals(stripe))tile="polished_basalt";
+            if(u<=edge+1&&v<=1&&s.divider!=0&&s.lanes%2==0)tile=Buildings.palette(s)[13];
+            p.set(x,0,z,tile);
         }else if(u>edge+2){
             p.set(x,0,z,station||tram?pavement:u==half?kerb:"grass_block");
         }else{
@@ -59,9 +65,9 @@ final class Railway {
         for(int track=-edge;track<=edge;track+=6){
             for(int side:new int[]{-1,1})for(var b:line(samples,track+side)){
                 int x=b.x(),z=b.z();
-                boolean flush=tram||crossing&&Math.abs(z-mid)<=6;
+                boolean flush=tram||crossing&&Math.abs(z-mid)<=s.crossingHalf();
                 if(p.get(x,0,z).equals("air"))p.set(x,0,z,"stone_bricks");
-                p.set(x,flush?0:1,z,flush?"iron_block":STEEL);
+                p.set(x,flush?0:1,z,flush?crossing?"netherite_block":"iron_block":STEEL);
             }
             if(!station&&s.canopy){
                 var nodes=line(samples,track);
@@ -80,6 +86,13 @@ final class Railway {
         p.note("Рельсовые пути",s.tracks);
         if(crossing){crossing();return;}
         if(station){platforms();return;}
+        if(s.bufferStops&&!tram)for(var f:List.of(samples.getFirst(),samples.getLast())){
+            for(int track=-edge;track<=edge;track+=6){
+                Point a=f.at(track);
+                int dx=Math.abs(f.nx())>=Math.abs(f.nz())?(int)Math.signum(f.nx()):0,dz=dx==0?(int)Math.signum(f.nz()):0;
+                buffer(p,a.x(),a.z(),dx,dz,true);
+            }
+        }
         double next=4;int n=0;
         for(var f:samples){
             if(f.distance()<next||f.distance()>samples.getLast().distance()-3)continue;
@@ -113,6 +126,12 @@ final class Railway {
             n++;
         }
     }
+    static void buffer(Plan p,int x,int z,int dx,int dz,boolean add){
+        p.set(x,1,z,add?"polished_blackstone":"air");
+        for(int i=-1;i<=1;i++)p.set(x+i*dx,2,z,add?i==0?"white_concrete":"red_concrete":"air");
+        p.set(x,3,z,add?"redstone_block":"air");
+        if(add)p.note("Путевые упоры");
+    }
     void signal(int x,int z,boolean go){
         if(!p.get(x,1,z).equals("air")||p.get(x,0,z).equals("air"))return;
         p.fill(x,1,z,x,3,z,"polished_blackstone_wall");
@@ -121,7 +140,7 @@ final class Railway {
     }
     void crossing(){
         for(int side:new int[]{-1,1}){
-            int x=side*(edge+4),z=mid+side*5;
+            int x=side*(edge+4),z=mid+side*(s.crossingRadius()+(s.bridgeStyle==5&&s.walk>=4?3:1));
             p.fill(x,1,z,x,2,z,"polished_blackstone");
             for(int j=0;j<=5;j++)p.set(x,3+j,z,j%2==0?"white_concrete":"red_concrete");
             p.fill(x,3,z-1,x,3,z+1,"black_concrete");
@@ -130,9 +149,9 @@ final class Railway {
                 p.set(x,5+j,z+j,"white_concrete");p.set(x,5-j,z+j,"white_concrete");
             }
             int u=side*(edge+6);
-            p.fill(u,0,mid-3,u,0,mid-1,stripe);
-            p.fill(u,0,mid+1,u,0,mid+3,stripe);
-            if(s.fixtures)Garden.light(p,side*(half-1),mid-side*6,1);
+            int skip=s.divider!=0&&s.lanes%2==0?2:1;
+            p.fill(u,0,mid-side*skip,u,0,mid-side*(s.crossingRadius()-1),stripe);
+            if(s.fixtures)Garden.light(p,side*(half-1),mid-side*(s.crossingHalf()+1),1);
         }
         p.note("Шлагбаумы",2);
     }

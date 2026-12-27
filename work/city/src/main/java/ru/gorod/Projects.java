@@ -3,7 +3,8 @@ package ru.gorod;
 final class Projects {
     static Plan generate(Settings s) {
         Plan p=new Plan();
-        if(s.mode==5){
+        if(s.mode==5&&s.woodland&&Forest.active(s))Forest.grove(p,s);
+        else if(s.mode==5){
             int k=s.space,trees=Props.count(5);
             var piece=Forest.active(s)?Forest.current(s).make(s.treeHeight,s.treeSpan):Props.create(k<trees?5:6,k<trees?k:k-trees,1+s.detail,0);
             int dx=piece.maxX()-piece.minX()+1+s.clearX,dz=piece.maxZ()-piece.minZ()+1+s.clearX;

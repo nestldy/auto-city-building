@@ -27,6 +27,11 @@ final class Rooms {
             free[x+w*z]=true;
         }
         paths();
+        for(var a:p.landings)if(a.y()==y){
+            for(int i=-3;i<=3;i++)for(int j=-5;j<=3;j++)route[a.x()+i+w*(a.z()+j)]=true;
+            for(int z=Math.min(a.z()-2,d/2);z<=Math.max(a.z()-2,d/2);z++)route[a.x()+w*z]=true;
+            for(int x=Math.min(a.x(),w/2);x<=Math.max(a.x(),w/2);x++)route[x+w*(d/2)]=true;
+        }
     }
     void paths(){
         // Grow a shortest-path tree in each connected part of the floor.

@@ -13,7 +13,13 @@ public final class Settings implements Cloneable {
     // Land uses, streetscape, architecture and saved drawing options.
     public int treeHeight,treeSpan;
     public int nature,bridgeStyle,loop,roomSeed;
-    public boolean replace=true;
+    public boolean replace=true,approaches=true,autoProfile=true,bufferStops=true,stairs=true,woodland=false;
+    public int forestMix=7,forestMin=75,forestMax=115,forestMargin=2;
+    public boolean crossing(){return mode==1&&network==2&&variant==3;}
+    public boolean footbridge(){return bridge()&&variant>=4;}
+    public int crossingRadius(){return 2*lanes+(divider!=0&&lanes%2==0?1:0);}
+    public int crossingHalf(){return crossingRadius()+walk;}
+    public int crossingLength(){return Math.max(26,2*crossingHalf()+7);}
     public boolean closed(){return mode==1&&network==0&&bend==4&&loop>0;}
     public boolean motorBridge(){return bridge()&&variant<2;}
     public int stripePhase,lampPhase=5;
@@ -89,6 +95,8 @@ public final class Settings implements Cloneable {
     }
 
     public void clamp() {
+        forestMix&=15;if(forestMix==0)forestMix=1;
+        forestMin=Math.clamp(forestMin,50,125);forestMax=Math.clamp(forestMax,forestMin,150);forestMargin=Math.clamp(forestMargin,0,10);
         phaseDirection=phaseDirection<0?-1:1;
         stripePhase=Math.floorMod(stripePhase,30);lampPhase=Math.floorMod(lampPhase,Math.max(1,spacing));
         nature=Math.clamp(nature,0,Catalog.NATURE.length);
@@ -175,7 +183,7 @@ public final class Settings implements Cloneable {
         span=Math.clamp(span,8,48);
         if(special()){
             if(bend!=4||network==2||network==3)bend=0;
-            if(network==2)length=Math.max(26,length);
+            if(network==2)length=Math.max(crossing()?crossingLength():26,length);
             if(bridge()){length=Math.max(20,length);walk=Math.max(1,walk);}
             if(river())walk=Math.max(1,walk);
         }

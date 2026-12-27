@@ -8,22 +8,48 @@ import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 
-record HistoryPage(int tab,int page,int total,int done,int undone,List<Row> rows) implements CustomPayload {
-    static final int PAGE=7;
-    record Row(long id,String title,int icon,BlockPos site,long time,int count,boolean live,boolean edit,boolean imported){}
-    static final Id<HistoryPage> ID=new Id<>(Identifier.of("gorod","history_v1"));
+record HistoryPage(int tab,int page,int total,int done,int undone,List<Row> rows,List<Site> map,String query,int category) implements CustomPayload {
+    static final int PAGE=6;
+    static final String[] TYPES={"Все типы","Здания","Улицы","Среда","Природа","Транспорт","Реки","Правки"};
+    record Site(int x0,int z0,int x1,int z1,int type) {
+        static Site of(CityLog.Entry e){return new Site(e.x0(),e.z0(),e.x1(),e.z1(),e.category());}
+        void write(RegistryByteBuf b){b.writeInt(x0);b.writeInt(z0);b.writeInt(x1);b.writeInt(z1);b.writeByte(type);}
+        static Site read(RegistryByteBuf b){return new Site(b.readInt(),b.readInt(),b.readInt(),b.readInt(),b.readUnsignedByte());}
+    }
+    record Row(long id,String title,int icon,BlockPos site,long time,int count,boolean live,boolean edit,boolean imported,String group,Site area,int top){}
+    static final Id<HistoryPage> ID=new Id<>(Identifier.of("gorod","history_v2"));
     static final PacketCodec<RegistryByteBuf,HistoryPage> CODEC=PacketCodec.of(HistoryPage::write,HistoryPage::read);
     public Id<HistoryPage> getId(){return ID;}
-    static HistoryPage of(CityLog log,int section,long requested){
+    static boolean matches(CityLog.Entry e,String search,int category){
+        if(category!=0&&e.category()!=category)return false;
+        if(search.isBlank())return true;
+        String label=e.title()+" "+(e.group()==null?"":e.group());
+        if(label.toLowerCase(java.util.Locale.ROOT).contains(search.toLowerCase(java.util.Locale.ROOT)))return true;
+        var pos=BlockPos.fromLong(e.site());
+        String[] parts=search.replace('−','-').split("[,\\s]+");
+        try{
+            if(parts.length==2){
+                int x=Integer.parseInt(parts[0]),z=Integer.parseInt(parts[1]);
+                return e.overlaps(x,z,x,z);
+            }
+            if(parts.length==3)return e.contains(new BlockPos(Integer.parseInt(parts[0]),Integer.parseInt(parts[1]),Integer.parseInt(parts[2])));
+            if(parts.length==1)return pos.getX()==Integer.parseInt(parts[0])||pos.getZ()==Integer.parseInt(parts[0]);
+        }catch(NumberFormatException ignored){}
+        return false;
+    }
+    static HistoryPage of(CityLog log,int section,long requested,String query,int category){
+        category=Math.clamp(category,0,TYPES.length-1);
         int tab=Math.clamp(section,0,2);
-        var all=log.list(tab);
+        var all=new ArrayList<CityLog.Entry>();
+        for(var e:log.list(tab))if(matches(e,query.strip(),category))all.add(e);
+        var map=log.list(0).stream().limit(2048).map(Site::of).toList();
         int page=Math.clamp(requested,0,(Math.max(1,all.size())-1)/PAGE);
         var rows=new ArrayList<Row>();
         for(int i=page*PAGE;i<Math.min(all.size(),page*PAGE+PAGE);i++){
             var e=all.get(i);
-            rows.add(new Row(e.id(),e.title(),e.icon(),BlockPos.fromLong(e.site()),e.time(),e.count(),log.isLive(e.id()),e.parent()!=0,e.imported()));
+            rows.add(new Row(e.id(),e.title(),e.icon(),BlockPos.fromLong(e.site()),e.time(),e.count(),log.isLive(e.id()),e.parent()!=0,e.imported(),e.group()==null?"":e.group(),Site.of(e),e.y1()));
         }
-        return new HistoryPage(tab,page,all.size(),log.list(1).size(),log.list(2).size(),rows);
+        return new HistoryPage(tab,page,all.size(),log.list(1).size(),log.list(2).size(),rows,map,query,category);
     }
     private void write(RegistryByteBuf b){
         b.writeByte(tab);b.writeVarInt(page);b.writeVarInt(total);b.writeVarInt(done);b.writeVarInt(undone);
@@ -31,13 +57,19 @@ record HistoryPage(int tab,int page,int total,int done,int undone,List<Row> rows
         for(var row:rows){
             b.writeLong(row.id);b.writeString(row.title,96);b.writeVarInt(row.icon);b.writeBlockPos(row.site);
             b.writeLong(row.time);b.writeVarInt(row.count);b.writeBoolean(row.live);b.writeBoolean(row.edit);b.writeBoolean(row.imported);
+            b.writeString(row.group,64);row.area.write(b);b.writeInt(row.top);
         }
+        b.writeString(query,64);b.writeByte(category);
+        b.writeVarInt(map.size());for(var site:map)site.write(b);
     }
     private static HistoryPage read(RegistryByteBuf b){
         int section=b.readUnsignedByte(),page=b.readVarInt(),count=b.readVarInt(),done=b.readVarInt(),undone=b.readVarInt();
         var rows=new ArrayList<Row>();
         int n=b.readUnsignedByte();if(n>PAGE||section>2)throw new IllegalArgumentException();
-        for(int i=0;i<n;i++)rows.add(new Row(b.readLong(),b.readString(96),b.readVarInt(),b.readBlockPos(),b.readLong(),b.readVarInt(),b.readBoolean(),b.readBoolean(),b.readBoolean()));
-        return new HistoryPage(section,page,count,done,undone,rows);
+        for(int i=0;i<n;i++)rows.add(new Row(b.readLong(),b.readString(96),b.readVarInt(),b.readBlockPos(),b.readLong(),b.readVarInt(),b.readBoolean(),b.readBoolean(),b.readBoolean(),b.readString(64),Site.read(b),b.readInt()));
+        String query=b.readString(64);int category=b.readUnsignedByte(),size=b.readVarInt();
+        if(size<0||size>2048||category>=TYPES.length)throw new IllegalArgumentException();
+        var map=new ArrayList<Site>();for(int i=0;i<size;i++)map.add(Site.read(b));
+        return new HistoryPage(section,page,count,done,undone,rows,map,query,category);
     }
 }

@@ -85,7 +85,11 @@ public final class Gorod implements ModInitializer {
                 message(player,(trees?"Восстанавливаю кроны. Блоков — ":"Устанавливаю плиты над лампами. Найдено — ")+work.size()+".");return;
             }
             if(packet.action()==Request.LIST){
-                ServerPlayNetworking.send(player,HistoryPage.of(log,packet.rotation(),packet.target()));return;
+                ServerPlayNetworking.send(player,HistoryPage.of(log,packet.rotation(),packet.target(),packet.query(),packet.category()));return;
+            }
+            if(packet.action()==Request.GROUP){
+                log.group(packet.target(),packet.query());
+                ServerPlayNetworking.send(player,HistoryPage.of(log,0,0,packet.query(),0));return;
             }
             if(packet.undo()||packet.action()==Request.REDO){
                 boolean redo=!packet.undo();var item=log.latest(redo);
@@ -121,7 +125,9 @@ public final class Gorod implements ModInitializer {
                 message(player,"Участок добавлен в историю. Блоков — "+imported.pos.length+".");
                 openEditor(player,imported);return;
             }
-            if(!player.getBlockPos().isWithinDistance(packet.origin(),packet.action()==Request.UPDATE?512:156)){
+            boolean longRoute=packet.action()==Request.BUILD&&!packet.undo()&&packet.settings()!=null&&
+                (packet.settings().mode==1||packet.settings().ribbon())&&!packet.repair();
+            if(!player.getBlockPos().isWithinDistance(packet.origin(),packet.action()==Request.UPDATE?512:longRoute?360:156)){
                 message(player,"Подойди ближе к участку.");return;
             }
             if(packet.action()==Request.PARKING){
@@ -155,8 +161,11 @@ public final class Gorod implements ModInitializer {
                 submit(new Build(player,patch,req,edits),packet);
                 message(player,"Соединяю парковку с улицей. Доступна отмена.");return;
             }
-            if(packet.action()==Request.CONNECT){
-                var patch=BendJoin.repair(log,packet.origin());
+            if(packet.action()==Request.CONNECT||packet.action()==Request.INSERT){
+                boolean insert=packet.action()==Request.INSERT;
+                var patch=new StreetJoin(world,packet.origin(),0).insertion(insert,!insert||packet.settings().crosswalk);
+                if(insert&&patch==null){message(player,"Наведи прицел на проезжую часть у пересечения улиц.");return;}
+                if(patch==null)patch=BendJoin.repair(log,packet.origin());
                 if(patch==null)patch=RoadLinks.repair(world,packet.origin());
                 if(patch==null){message(player,"Наведи прицел на разрыв между дорогами. Проверь высоту и ширину проезда.");return;}
                 var road=patch.branch();var join=patch.link();var plan=patch.plan();
@@ -166,7 +175,7 @@ public final class Gorod implements ModInitializer {
                 new Redevelop(world,req,plan,edits).survey();
                 LampRepair.cut(world,req,plan,edits);
                 submit(new Build(player,plan,req,edits),packet);
-                message(player,"Соединяю выезд с дорогой. Доступна отмена.");return;
+                message(player,insert?"Соединяю стороны перекрёстка. Доступна отмена.":"Соединяю выезд с дорогой. Доступна отмена.");return;
             }
             if(packet.action()==Request.LIGHTS){
                 Settings quick=new Settings();quick.speed=3;quick.paveGap=0;
@@ -191,6 +200,7 @@ public final class Gorod implements ModInitializer {
                 BlockPos snap=new StreetJoin(world,packet.origin(),packet.rotation()).snap(s);
                 if(!snap.equals(packet.origin()))packet=new Request(false,snap,packet.rotation(),s);
             }
+            if(packet.action()==Request.BUILD&&!packet.repair()&&s.crossing())packet=Corridors.fitCrossing(log,packet);
             RiverJoin river=null;
             if(packet.action()==Request.BUILD&&!packet.repair()&&s.river()&&!s.path()&&s.edits.length==0){
                 river=RiverJoin.fit(world,packet.origin(),packet.rotation(),s);
@@ -213,6 +223,7 @@ public final class Gorod implements ModInitializer {
                 else if(new StreetJoin(world,packet.origin(),packet.rotation()).phase(s,plan))plan=Projects.generate(s);
             }
             Map<Long,BlockState> joins=packet.repair()||imported?new HashMap<>():joinStreets(world,log,packet,plan);
+            if(!packet.repair()&&!imported)new Corridors(world,packet,plan,joins).prepare(log);
             if(s.bridge()&&!packet.repair()&&!imported)BridgeSite.prepare(world,log,packet,plan,joins);
             if(!packet.repair()&&!imported&&s.mode==5){
                 var site=packet.origin();int r=packet.rotation();
@@ -240,7 +251,7 @@ public final class Gorod implements ModInitializer {
             if(!packet.repair()&&!imported&&Clearance.enabled(s)){
                 if(s.river())new Redevelop(world,packet,plan,joins).survey();
                 Clearance.prepare(world,packet,plan,joins);
-                if(s.river()&&!joins.isEmpty())LampRepair.cut(world,packet,plan,joins);
+                if((s.crossing()||s.river())&&!joins.isEmpty())LampRepair.cut(world,packet,plan,joins);
             }
             var sidewalks=new java.util.HashSet<Long>();
             int extra=s.special()&&!packet.repair()||imported||s.mode==5&&!packet.repair()?0:AutoWalk.expand(world,plan,packet,joins,sidewalks);
@@ -308,7 +319,12 @@ public final class Gorod implements ModInitializer {
         var site=packet.origin();
         var scan=new StreetJoin(world,site,r);
         var matched=new java.util.HashSet<StreetEnds.End>();
+        int from=0,to=s.length-1;
         for(var m:NetworkFit.matches(packet,previous)){
+            if(s.bend==0&&m.old().street.bend==0&&m.old().road&&m.shift()==0){
+                if(m.here().z()==0)from=Math.min(from,m.there().z()-m.old().street.length+1);
+                else to=Math.max(to,m.there().z()+m.old().street.length-1);
+            }
             NetworkFit.connect(p,s,m);matched.add(m.here());
         }
         if(s.motorBridge())return edits;
@@ -365,7 +381,8 @@ public final class Gorod implements ModInitializer {
             int x=Plan.rx(dx,dz,-r),z=Plan.rz(dx,dz,-r);
             int k=-x*Plan.rx(0,1,old.turn-r);
             int w=Streets.width(old.street)/2;
-            if(k<half+7||k>=old.street.length-half-7||z<w+7||z>=s.length-w-7)continue;
+            if(k<half+7||k>=old.street.length-half-7||z<from+w+7||z>to-w-7||
+                    z< -25||z>s.length+24)continue;
             Streets.cross(p,s,old.street,z);
             for(int i=0;i<old.pos.length;i++){
                 BlockPos bp=BlockPos.fromLong(old.pos[i]);
@@ -378,6 +395,8 @@ public final class Gorod implements ModInitializer {
                 if(y>0&&!old.after[i].isAir()&&p.get(u,y,v).equals("air"))p.set(u,y,v,"cave_air");
             }
         }
+        // Two opposing T connections must be redrawn as a single X.
+        for(var axis:scan.crossings(s))Streets.cross(p,s,axis.street(),axis.centre());
         return edits;
     }
     static BlockState parse(String block){
@@ -564,7 +583,12 @@ public final class Gorod implements ModInitializer {
                 int limit=Math.min(check+12000,pos.length);
                 while(check<limit){
                     BlockPos at=BlockPos.fromLong(pos[check]);
-                    if(!world.isChunkLoaded(at))throw new IllegalArgumentException("Участок загружен не полностью. Подлети ближе или увеличь дальность прорисовки.");
+                    if(!world.isChunkLoaded(at)){
+                        int left=at.getX(),right=left,near=at.getZ(),far=near;
+                        for(long key:pos){int x=BlockPos.unpackLongX(key),z=BlockPos.unpackLongZ(key);
+                            left=Math.min(left,x);right=Math.max(right,x);near=Math.min(near,z);far=Math.max(far,z);}
+                        throw new IllegalArgumentException("Чанк "+(at.getX()>>4)+", "+(at.getZ()>>4)+" ещё не загружен. Центр участка X "+(left+right)/2+" Z "+(near+far)/2+".");
+                    }
                     BlockState old=world.getBlockState(at);
                     if(redo){
                         if(!Clearance.unchanged(old,before[check]))throw new IllegalArgumentException("Здесь уже есть изменения у "+at.toShortString()+". Возврат остановлен.");
@@ -575,7 +599,7 @@ public final class Gorod implements ModInitializer {
                     }
                     if(after[check].isAir()&&!Clearance.unchanged(old,edits.get(pos[check])))after[check]=old;
                     if(old!=after[check] && !Clearance.unchanged(old,edits.get(pos[check])) && !mayReplace(old,at.getY()))
-                        throw new IllegalArgumentException("Здесь мешает блок "+at.toShortString()+". Выбери ровное свободное место.");
+                        throw new IllegalArgumentException("Мешает "+old.getBlock().getName().getString()+" ("+Registries.BLOCK.getId(old.getBlock()).getPath()+") на "+at.toShortString());
                     before[check++]=old;
                 }
                 return false;
@@ -585,8 +609,15 @@ public final class Gorod implements ModInitializer {
                 int i=steps;
                 BlockPos at=BlockPos.fromLong(pos[i]);
                 if(!world.isChunkLoaded(at))throw new IllegalArgumentException("Участок выгрузился около "+at.toShortString()+". Строительство отменено.");
-                if(!Clearance.unchanged(world.getBlockState(at),before[i])){
-                    throw new IllegalArgumentException("Участок изменился около "+at.toShortString()+". Строительство отменено.");
+                BlockState now=world.getBlockState(at);
+                if(!Clearance.unchanged(now,before[i])){
+                    // Grass can spread or die while a large foundation is being built.
+                    // Snapshot the actual soil for undo, without weakening checks for other changes.
+                    boolean soil=now.isOf(Blocks.DIRT)&&before[i].isOf(Blocks.GRASS_BLOCK)
+                        ||now.isOf(Blocks.GRASS_BLOCK)&&before[i].isOf(Blocks.DIRT);
+                    if(!soil||redo||imported||at.getY()!=y0||after[i].isAir()||!mayReplace(now,y0))
+                        throw new IllegalArgumentException("Участок изменился около "+at.toShortString()+". Строительство отменено.");
+                    before[i]=now;
                 }
                 if(before[i]!=after[i]&&!world.setBlockState(at,after[i],FLAGS))throw new IllegalArgumentException("Не удалось поставить блок "+at.toShortString());
                 steps++;

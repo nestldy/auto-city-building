@@ -109,6 +109,9 @@ final class NetworkFit {
         var paint=new Streets(p,profile);
         int along=StreetEnds.atEnd(s,a,p);
         int gap=m.gap;
+        if(wa!=wb&&m.shift==0&&!s.motorBridge()&&!old.motorBridge()){
+            taper(p,s,m,wa,wb,along);return;
+        }
         int start=wa!=wb||m.shift!=0?Math.min(StreetEnds.depth(s,a),4):0;
         if(StreetEnds.junction(s))start=Math.min(start,Math.max(0,StreetEnds.depth(s,a)-6));
         if(s.motorBridge())start=0;
@@ -132,6 +135,40 @@ final class NetworkFit {
                 }
         }
         p.note("Продолжения дорог");
+    }
+    // Blend from the open section to the last row before the zebra.
+    // Repaint the whole old and new width, including any previous cap.
+    private static void taper(Plan p,Settings s,Match m,int wa,int wb,int along){
+        var a=m.here;var old=m.old.street;
+        int depth=StreetEnds.depth(s,a),other=StreetEnds.depth(old,m.source);
+        int start=StreetEnds.junction(s)?0:-Math.min(depth,Math.abs(wa-wb)*2+2);
+        int end=m.gap+(StreetEnds.junction(old)?0:Math.min(other,Math.abs(wa-wb)*2+2));
+        if(end<=start)return;
+        var wide=wa>wb?s:old;
+        var narrow=wa>wb?old:s;
+        var material=Buildings.palette(wide);
+        int max=Math.max(wa+s.walk,wb+old.walk);
+        for(int j=start;j<=end;j++){
+            double t=(j-start)/(double)(end-start);
+            int radius=(int)Math.round(wa+(wb-wa)*t);
+            int window=wa>wb?j-start:end-j;
+            boolean divider=(wide.divider>0&&wide.lanes%2==0)&&window<(end-start)*.46;
+            boolean endMark=divider&&window+1>=(end-start)*.46;
+            for(int u=-max;u<=max;u++){
+                int x=a.x(u,j),z=a.z(u,j),d=Math.abs(u);
+                String tile=d>radius+1?material[12]:d==radius+1?material[14]:
+                    d==radius&&wide.marking!=2?material[15]:material[13];
+                if(d<radius){
+                    if(divider&&d==0)tile=endMark?material[14]:wide.divider==1?material[14]:"moss_block";
+                    if(divider&&d==1&&wide.marking!=2)tile=wide.marking==1?"yellow_concrete":material[15];
+                    if(!divider&&narrow.lanes==2&&d==0&&narrow.marking!=2&&
+                        Math.floorMod(s.stripePhase+s.phaseDirection*(along+j*sign(a)),6)<3&&window<end-start-1)tile=material[15];
+                }
+                p.set(x,0,z,tile);
+                if(p.get(x,1,z).contains("_leaves"))p.set(x,1,z,"air");
+            }
+        }
+        p.note("Плавные переходы");
     }
     static void branches(Request req,Plan p,List<Gorod.Build> older){
         Settings s=req.settings();

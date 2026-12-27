@@ -25,6 +25,7 @@ public final class Plan {
     }
     final java.util.List<Gate> gates=new java.util.ArrayList<>();
     record Unit(int slot,int x,int y,int z){}
+    final java.util.List<Unit> landings=new java.util.ArrayList<>();
     final java.util.List<Unit> units=new java.util.ArrayList<>();
     record Run(int x,int y,int z,int dx,int dz,int rise){
         Run(int x,int y,int z,int dx,int dz){this(x,y,z,dx,dz,4);}

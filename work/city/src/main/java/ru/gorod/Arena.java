@@ -159,6 +159,18 @@ final class Arena extends Spaces {
     void board(int z,int h,int sign){
         p.note("Табло");
         for(int u:new int[]{-5,5})box(m+u,1,z,m+u,h,z,dark);
+        if(id==25){
+            // Lane 2, illustrative 12.48 s. Reverse the pixel axis for
+            // spectators facing the opposite end of the field.
+            box(m-12,h,z,m+12,h+6,z,"black_concrete");
+            box(m-12,h+6,z,m+12,h+6,z,"polished_blackstone");
+            int[] values={2,1,2,4,8},x={-11,-5,-1,4,8};
+            for(int k=0;k<5;k++)for(int i=0;i<3;i++)for(int j=0;j<5;j++)
+                if(Digits.pixel(values[k],i,j))at(m+sign*(x[k]+i),h+5-j,z+sign,k==0?"yellow_concrete":light);
+            box(m-sign*7,h+1,z+sign,m-sign*7,h+5,z+sign,"cyan_concrete");
+            at(m+sign*3,h+1,z+sign,light);
+            p.note("Время забега и дорожка");return;
+        }
         box(m-6,h,z,m+6,h+6,z,"black_concrete");
         for(int u:new int[]{-4,2})for(int i=0;i<3;i++)for(int j=1;j<=5;j++)
             if(i==0||i==2||j==1||j==5)at(m+u+i,h+j,z+sign,light);

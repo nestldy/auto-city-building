@@ -154,7 +154,7 @@ final class StreetEnds {
             String b=road.material(u,start+sign*j,junction(s)&&delta>=2&&delta<=4);
             if(junction(s)&&Math.abs(u)<=rad){
                 if(delta<=1)b=m[13];
-                if(delta==5&&s.crosswalk&&u<0)b=m[15];
+                if(delta==5&&s.crosswalk&&u>0)b=m[15];
             }
             p.set(x,0,z,b);
             if(s.divider==3&&u==0&&b.equals("moss_block"))p.set(x,1,z,"azalea_leaves[persistent=true]");

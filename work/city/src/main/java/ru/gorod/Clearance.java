@@ -31,9 +31,8 @@ final class Clearance {
         int half=s.bridge()?Streets.width(s)/2:0;
         var heights=new HashMap<RoadCut.Cell,Integer>();
         if(s.bridge()){
-            int rise=Math.min(s.deckHeight,(s.length-8)/2),ramp=Math.min((s.length-8)/2,rise*2);
             for(int z=0;z<s.length;z++){
-                int level=Math.min(rise,Math.min(z,s.length-1-z)*rise/ramp);
+                int level=Bridges.level(s,z);
                 for(int x=-half;x<=half;x++)clear(world,req,p,edits,x,z,level+1,level+6);
             }
             return;

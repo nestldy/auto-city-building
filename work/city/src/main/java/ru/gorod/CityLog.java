@@ -44,7 +44,18 @@ final class CityLog {
     private final LinkedHashMap<Long,Build> cache=new LinkedHashMap<>(8,.75f,true);
     private int size;
     record Entry(long id,long parent,long site,long time,String title,int icon,int count,boolean road,boolean repair,boolean imported,
-                 int x0,int y0,int z0,int x1,int y1,int z1){
+                 int x0,int y0,int z0,int x1,int y1,int z1,String group,int kind){
+        Entry grouped(String label){return new Entry(id,parent,site,time,title,icon,count,road,repair,imported,x0,y0,z0,x1,y1,z1,label,kind);}
+        int category(){
+            if(kind>0)return kind;
+            if(repair)return 7;
+            if(road||icon>=Transport.icon(0,0)&&icon<Transport.icon(1,0))return 2;
+            if(icon>=Transport.icon(4,0))return 6;
+            if(icon>=Transport.icon(1,0))return 5;
+            if(icon>=122&&icon<=513)return 4;
+            if(icon>=65&&icon<89||icon>=101&&icon<122)return 3;
+            return 1;
+        }
         boolean contains(BlockPos p){
             return p.getX()>=x0&&p.getX()<=x1&&p.getZ()>=z0&&p.getZ()<=z1&&p.getY()>=y0&&p.getY()<=y1;
         }
@@ -58,7 +69,7 @@ final class CityLog {
             Settings s=b.street;
             String title=b.paving?"Благоустройство":b.imported?(s.mode==1?"Дорога из мира":"Постройка из мира"):Catalog.label(s);
             int icon=s.special()?Transport.icon(s.network,s.variant):b.paving?Catalog.icon(4,0):s.mode==2?Catalog.icon(0,10):Catalog.icon(s.mode,Catalog.current(s));
-            return new Entry(b.id,b.parent,b.site.asLong(),System.currentTimeMillis(),title,icon,b.pos.length,b.road,b.paving,b.imported,l,t,n,r,h,f);
+            return new Entry(b.id,b.parent,b.site.asLong(),System.currentTimeMillis(),title,icon,b.pos.length,b.road,b.paving,b.imported,l,t,n,r,h,f,"",b.paving?7:s.river()?6:s.special()?5:s.mode==1?2:s.mode==4?3:s.mode==5?4:1);
         }
     }
     private record Index(int version,List<Entry> done,List<Entry> redo){}
@@ -157,12 +168,21 @@ final class CityLog {
         if(cache.put(b.id,b)==null)size+=b.pos.length;
         while(cache.size()>6||size>420000&&cache.size()>1)size-=cache.pollFirstEntry().getValue().pos.length;
     }
+    void group(long id,String title)throws IOException{
+        if(!isLive(id))throw new IllegalArgumentException("Постройка больше не активна.");
+        String label=title.replaceAll("[\\p{Cntrl}§]","").strip();
+        var rows=book.done.stream().map(e->e.id==id?e.grouped(label):e).toList();
+        var next=new Index(1,rows,book.redo);
+        atomic(index,out->{var writer=new OutputStreamWriter(out,StandardCharsets.UTF_8);JSON.toJson(next,writer);writer.flush();});
+        install(next);
+    }
     void commit(Build b,boolean cancelled){
         var done=new ArrayList<>(book.done);var redo=new ArrayList<>(book.redo);
         boolean fresh=!b.undo&&!b.redo;
         try{
             if(fresh){
                 Entry entry=Entry.from(b);
+                if(b.parent!=0)for(var e:current)if(e.id==b.parent)entry=entry.grouped(e.group);
                 if(Files.exists(file(b.id)))throw new IOException("Duplicate operation");
                 atomic(file(b.id),out->write(new DataOutputStream(out),b));
                 redo.clear();(cancelled?redo:done).add(entry);

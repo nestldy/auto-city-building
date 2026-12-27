@@ -125,7 +125,7 @@ final class Architecture {
             if(id==36&&w>=25){entrance(m/2);entrance(m+m/2);}
             door(m,d-1,"south");
         }
-        if(h>1){
+        if(h>1&&!Stairwell.build(p,s,arch?m-6:m,d/2+2,h)){
             int stair=arch?1:w-3;
             p.fill(stair,1,d-1,stair,top-1,d-1,wall);
             p.fill(stair,1,d-2,stair,top-1,d-2,"ladder[facing=north]");

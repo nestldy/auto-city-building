@@ -55,7 +55,19 @@ final class Ghost {
         });
         return out;
     }
+    static record Box(float x,float y,float z,float w,float h,float d,int color){}
+    private static volatile List<Line> marks=List.of();
+    static void mark(List<Box> boxes){
+        var lines=new ArrayList<Line>();
+        for(var b:boxes)for(int i=0;i<2;i++)for(int j=0;j<2;j++){
+            lines.add(new Line(b.x,b.y+i*b.h,b.z+j*b.d,b.w,0,0,b.color,3));
+            lines.add(new Line(b.x+i*b.w,b.y,b.z+j*b.d,0,b.h,0,b.color,3));
+            lines.add(new Line(b.x+i*b.w,b.y+j*b.h,b.z,0,0,b.d,b.color,3));
+        }
+        marks=lines;
+    }
     static void hide() {
+        marks=List.of();
         sidewalk=closure=List.of();
         current = null;
         cached = null;
@@ -90,6 +102,7 @@ final class Ghost {
             for(Face f:closure)f.draw(pose,fill);
             VertexConsumer edge = context.consumers().getBuffer(RenderLayers.linesTranslucent());
             for (Line l : placement.mesh.lines) l.draw(pose, edge);
+            for(Line l:marks)l.draw(pose,edge);
         } finally {
             matrices.pop();
         }

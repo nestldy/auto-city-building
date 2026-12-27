@@ -104,6 +104,8 @@ final class LampRepair {
                         if(a.y()==1&&!kind(w,pos).equals(a.id())&&!edits.containsKey(pos.asLong()))continue;
                         seen.add(pos);remove(w,req,plan,edits,pos);
                     }
+                    if(plan.features.containsKey("Выезды на улицу"))
+                        relocate(w,req,plan,base,dir,id);
                     match=true;break;
                 }
                 if(match)break;
@@ -112,6 +114,31 @@ final class LampRepair {
         // A legacy or manually capped head may differ from the current templates.
         // Follow its remaining pieces only if the new road has removed the last support.
         for(var start:starts)if(!seen.contains(start)&&head(kind(w,start)))loose(w,req,plan,edits,start,false);
+    }
+    private static void relocate(ServerWorld w,Request req,Plan plan,BlockPos base,Direction arm,int id){
+        int r=req.rotation(),dx=arm.getOffsetX(),dz=arm.getOffsetZ();
+        // Keep the same line of poles. Never put a new base in a driveway,
+        // under a crown or beside another light.
+        search:for(int i=1;i<=16;i++){
+            int step=(i+1)/2*(i%2==0?-1:1);
+            var at=base.add(-dz*step,0,dx*step);
+            int x=Plan.rx(at.getX()-req.origin().getX(),at.getZ()-req.origin().getZ(),-r);
+            int z=Plan.rz(at.getX()-req.origin().getX(),at.getZ()-req.origin().getZ(),-r);
+            String ground=kind(w,at);
+            if(!RoadCut.walk(ground)||ground.equals("red_terracotta")||RoadCut.road(plan.get(x,0,z)))continue;
+            for(int j=-3;j<=3;j++){
+                var near=at.add(-dz*j,2,dx*j);
+                if(near.equals(base.up(2)))continue; // This support is being removed.
+                if(pole(kind(w,near))||kind(w,near).endsWith("_log"))continue search;
+            }
+            var parts=StreetLights.parts(x,z,Plan.rx(dx,dz,-r),Plan.rz(dx,dz,-r),id,"polished_andesite");
+            for(var b:parts){
+                var pos=AutoWalk.at(req.origin(),r,b.x(),b.z()).up(b.y());
+                if(!w.isChunkLoaded(pos)||!w.getBlockState(pos).isAir()||!plan.get(b.x(),b.y(),b.z()).equals("air"))continue search;
+            }
+            for(var b:parts)plan.set(b.x(),b.y(),b.z(),b.id());
+            plan.note("Переносы фонарей");return;
+        }
     }
     static boolean loose(ServerWorld w,Request req,Plan p,Map<Long,BlockState> edits,BlockPos start,boolean manual){
         var todo=new ArrayDeque<BlockPos>();var group=new HashSet<BlockPos>();

@@ -72,8 +72,10 @@ class Civic {
         if(s.lights)for(int x:new int[]{m-4,m+4}){at(x,1,1,base);at(x,2,1,light);}
         if(id==9||id==10)for(int x:new int[]{m-6,m+6})Garden.table(p,x,2,null);
         if(id==20&&d>=23)platform();
+        boolean hall=s.interior&&(id==24||id==32);
+        if(hall)new Halls(this,s).build();
         if(n>1){
-            int x=m+3,z=back(n-1)-3;
+            int x=hall?2+inset(n-1):m+3,z=hall?front(m,n-1)+2:back(n-1)-3;
             box(x,1,z+1,x,top-1,z+1,"polished_andesite");
             box(x,1,z,x,top-1,z,"ladder[facing=north]");
             for(int f=0;f<n;f++){
@@ -174,7 +176,7 @@ class Civic {
             }
         }
         if(s.interior){
-            if(!PublicRooms.build(this,s,f,l,r,b))rooms(f,l,r,b);
+            if(id!=24&&id!=32&&!PublicRooms.build(this,s,f,l,r,b))rooms(f,l,r,b);
             p.note("Этажи с обстановкой");
         }
     }

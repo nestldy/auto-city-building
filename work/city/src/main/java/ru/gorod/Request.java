@@ -6,11 +6,14 @@ import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 
-record Request(boolean undo, BlockPos origin, int rotation, Settings settings,boolean repair,int action,long target) implements CustomPayload {
-    static final int BUILD=0,REDO=1,OPEN=2,UPDATE=3,LIGHTS=4,LIST=5,SELECT=6,IMPORT=7,CAPTURED=8,CAPS=9,CONNECT=10,AREA=11,TREES=12,PARKING=13;
+record Request(boolean undo, BlockPos origin, int rotation, Settings settings,boolean repair,int action,long target,String query,int category) implements CustomPayload {
+    Request(boolean undo,BlockPos origin,int rotation,Settings settings,boolean repair,int action,long target){
+        this(undo,origin,rotation,settings,repair,action,target,"",0);
+    }
+    static final int BUILD=0,REDO=1,OPEN=2,UPDATE=3,LIGHTS=4,LIST=5,SELECT=6,IMPORT=7,CAPTURED=8,CAPS=9,CONNECT=10,AREA=11,TREES=12,PARKING=13,INSERT=14,GROUP=15;
     Request(boolean undo,BlockPos origin,int rotation,Settings settings,boolean repair){this(undo,origin,rotation,settings,repair,BUILD,0);}
     Request(boolean undo,BlockPos origin,int rotation,Settings settings){this(undo,origin,rotation,settings,false);}
-    static final Id<Request> ID=new Id<>(Identifier.of("gorod","place_v12"));
+    static final Id<Request> ID=new Id<>(Identifier.of("gorod","place_v13"));
     static final PacketCodec<RegistryByteBuf,Request> CODEC=PacketCodec.of(Request::write,Request::read);
     public Id<Request> getId(){return ID;}
     private void write(RegistryByteBuf buf){
@@ -18,7 +21,11 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
         if(undo)return;
         buf.writeByte(action);
         if(action==REDO||action==CAPS||action==TREES)return;
-        if(action==LIST||action==SELECT){buf.writeLong(target);buf.writeByte(rotation);return;}
+        if(action==LIST||action==SELECT||action==GROUP){
+            buf.writeLong(target);buf.writeByte(rotation);
+            if(action!=SELECT){buf.writeString(query,64);buf.writeByte(category);}
+            return;
+        }
         if(action==IMPORT){buf.writeBlockPos(origin);buf.writeLong(target);return;}
         if(action==OPEN||action==LIGHTS||action==CONNECT||action==PARKING){buf.writeBlockPos(origin);return;}
         buf.writeLong(target);
@@ -35,6 +42,9 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
         buf.writeByte(s.network);buf.writeByte(s.variant);buf.writeByte(s.tracks);buf.writeByte(s.waterWidth);buf.writeByte(s.waterDepth);buf.writeByte(s.deckHeight);buf.writeByte(s.span);
         buf.writeByte(s.bridgeStyle);buf.writeByte(s.loop);buf.writeShort(s.nature);buf.writeBoolean(s.replace);buf.writeInt(s.roomSeed);
         buf.writeByte(s.phaseDirection);buf.writeByte(s.stripePhase);buf.writeByte(s.lampPhase);
+        buf.writeBoolean(s.approaches);buf.writeBoolean(s.autoProfile);buf.writeBoolean(s.bufferStops);
+        buf.writeBoolean(s.stairs);buf.writeBoolean(s.woodland);
+        buf.writeByte(s.forestMix);buf.writeByte(s.forestMin);buf.writeByte(s.forestMax);buf.writeByte(s.forestMargin);
         for(int i=0;i<Settings.SLOTS;i++){buf.writeByte(s.fronts[i]);buf.writeByte(s.heights[i]);}
         for(int i=0;i<4;i++){buf.writeByte(s.services[i]);buf.writeByte(s.frontVariants[i]);buf.writeByte(s.yards[i]);}
         buf.writeShort(s.space);buf.writeByte(s.treeHeight);buf.writeByte(s.treeSpan);
@@ -48,14 +58,15 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
     private static Request read(RegistryByteBuf buf){
         if(buf.readBoolean())return new Request(true,BlockPos.ORIGIN,0,null);
         int action=buf.readUnsignedByte();
-        if(action==LIST||action==SELECT){
+        if(action==LIST||action==SELECT||action==GROUP){
             long key=buf.readLong();
+            if(action!=SELECT)return new Request(false,BlockPos.ORIGIN,buf.readUnsignedByte(),null,false,action,key,buf.readString(64),buf.readUnsignedByte());
             return new Request(false,BlockPos.ORIGIN,buf.readUnsignedByte(),null,false,action,key);
         }
         if(action==IMPORT)return new Request(false,buf.readBlockPos(),0,null,false,action,buf.readLong());
         if(action==REDO||action==CAPS||action==TREES)return new Request(false,BlockPos.ORIGIN,0,null,false,action,0);
         if(action==OPEN||action==LIGHTS||action==CONNECT||action==PARKING)return new Request(false,buf.readBlockPos(),0,null,false,action,0);
-        if(action!=UPDATE&&action!=BUILD&&action!=CAPTURED&&action!=AREA)throw new IllegalArgumentException();
+        if(action!=UPDATE&&action!=BUILD&&action!=CAPTURED&&action!=AREA&&action!=INSERT)throw new IllegalArgumentException();
         long target=buf.readLong();
         boolean repair=buf.readBoolean();
         BlockPos pos=buf.readBlockPos();
@@ -88,6 +99,9 @@ record Request(boolean undo, BlockPos origin, int rotation, Settings settings,bo
         s.network=buf.readUnsignedByte();s.variant=buf.readUnsignedByte();s.tracks=buf.readUnsignedByte();s.waterWidth=buf.readUnsignedByte();s.waterDepth=buf.readUnsignedByte();s.deckHeight=buf.readUnsignedByte();s.span=buf.readUnsignedByte();
         s.bridgeStyle=buf.readUnsignedByte();s.loop=buf.readUnsignedByte();s.nature=buf.readUnsignedShort();s.replace=buf.readBoolean();s.roomSeed=buf.readInt();
         s.phaseDirection=buf.readByte();s.stripePhase=buf.readUnsignedByte();s.lampPhase=buf.readUnsignedByte();
+        s.approaches=buf.readBoolean();s.autoProfile=buf.readBoolean();s.bufferStops=buf.readBoolean();
+        s.stairs=buf.readBoolean();s.woodland=buf.readBoolean();
+        s.forestMix=buf.readUnsignedByte();s.forestMin=buf.readUnsignedByte();s.forestMax=buf.readUnsignedByte();s.forestMargin=buf.readUnsignedByte();
         for(int i=0;i<Settings.SLOTS;i++){s.fronts[i]=buf.readUnsignedByte();s.heights[i]=buf.readUnsignedByte();}
         for(int i=0;i<4;i++){s.services[i]=buf.readUnsignedByte();s.frontVariants[i]=buf.readUnsignedByte();s.yards[i]=buf.readUnsignedByte();}
         s.space=buf.readUnsignedShort();s.treeHeight=buf.readUnsignedByte();s.treeSpan=buf.readUnsignedByte();

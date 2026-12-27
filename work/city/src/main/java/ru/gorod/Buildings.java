@@ -251,7 +251,7 @@ public final class Buildings {
         if (roof==2) hipRoof();
         for (Core core:cores) {
             rooftop(core);
-            if (core.stories>1) ladder(core);
+            if(core.stories>1&&!Stairwell.build(p,s,core.x,core.z+1,core.stories))ladder(core);
         }
         if(style>=18||s.ground>0||s.attic>0||s.terrace>0||s.interior)extras();
         if(s.detail>0)finishing();

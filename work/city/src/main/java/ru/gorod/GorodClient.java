@@ -206,6 +206,21 @@ public final class GorodClient implements ClientModInitializer {
     static void history(int tab,int page){
         if(ready())ClientPlayNetworking.send(new Request(false,BlockPos.ORIGIN,tab,null,false,Request.LIST,page));
     }
+    static void historyQuery(int tab,int page,String text,int category){
+        if(ready())ClientPlayNetworking.send(new Request(false,BlockPos.ORIGIN,tab,null,false,Request.LIST,page,text,category));
+    }
+    static void group(long id,String title){
+        if(ready())ClientPlayNetworking.send(new Request(false,BlockPos.ORIGIN,0,null,false,Request.GROUP,id,title,0));
+    }
+    private static int highlight;
+    static void mark(HistoryPage.Row row){
+        var m=row.area();
+        var p=new Plan();p.set(0,0,0,"cyan_stained_glass");
+        int y=row.site().getY();
+        Ghost.show(p,new BlockPos(m.x0(),y,m.z0()),0,false);
+        Ghost.mark(java.util.List.of(new Ghost.Box(-.05f,1.05f,-.05f,m.x1()-m.x0()+1.1f,Math.max(3,row.top()-y+1),m.z1()-m.z0()+1.1f,0xff51ffdd)));
+        highlight=400;
+    }
     static void select(long id){
         if(ready())ClientPlayNetworking.send(new Request(false,BlockPos.ORIGIN,0,null,false,Request.SELECT,id));
     }
@@ -306,12 +321,14 @@ public final class GorodClient implements ClientModInitializer {
     private static BlockPos edgePos;
     private static int edgeTurn,stationary,tiles,trimmed;
     private static void clearEdges(){
+        reviewed=null;obstruction=missing="";locked=false;Ghost.mark(java.util.List.of());
         edgePos=null;edgeSource=joined=null;links=tiles=trimmed=stationary=0;
         Ghost.closure(java.util.Set.of());
         Ghost.paving(java.util.Set.of());
     }
     static void cancel(){
         clearEdges();
+        highlight=0;inserting=false;insertAt=null;insertPlan=null;
         importing=paving=false;firstCorner=hoverCorner=null;corners.clear();region=null;areaSize=0;
         editing=false;pin=null;origin=null;plan=null;snapSource=riverPreview=null;Ghost.hide();
         fixed=new int[0];if(settings.edits.length==0)settings.route=new int[0];routeInvalid=false;
@@ -327,6 +344,14 @@ public final class GorodClient implements ClientModInitializer {
         rot=switch(c.player.getHorizontalFacing()){case WEST->1;case NORTH->2;case EAST->3;default->0;};
         regenerate();
         aim(c);
+    }
+    private static boolean inserting;
+    private static RoadLinks.Patch insertPlan;
+    private static BlockPos insertAt;
+    static void startInsertion(){
+        cancel();if(!ready())return;
+        editing=inserting=true;rot=0;plan=new Plan();
+        aim(MinecraftClient.getInstance());
     }
     private static void regenerate(){
         settings.clamp();
@@ -349,6 +374,7 @@ public final class GorodClient implements ClientModInitializer {
     }
     private static void tick(MinecraftClient c){
         PlantRenderer.check(c);
+        if(highlight>0&&(c.world==null||--highlight==0)){highlight=0;Ghost.hide();}
         if(c.world==null || c.player==null){if(editing||importing||paving)cancel();incoming=null;return;}
         while(open.wasPressed())if(c.currentScreen==null)requested=true;
         if(requested){
@@ -364,13 +390,70 @@ public final class GorodClient implements ClientModInitializer {
         if(c.currentScreen!=null || !c.player.isCreative()){cancel();return;}
         aim(c);
     }
+    private static boolean locked;
+    private static int checkTick;
+    private static String missing="",obstruction="";
+    private static Plan reviewed;
+    private static BlockPos reviewedAt;
+    private static int reviewedTurn;
+    private static void inspect(MinecraftClient c,Plan p,boolean force){
+        if(!force&&p==reviewed&&origin.equals(reviewedAt)&&rot==reviewedTurn&&(++checkTick%10)!=0)return;
+        reviewed=p;reviewedAt=origin;reviewedTurn=rot;
+        var boxes=new java.util.ArrayList<Ghost.Box>();
+        var missingChunks=new java.util.HashSet<Long>();
+        obstruction=missing="";
+        int x0=p.minX(),x1=p.maxX(),z0=p.minZ(),z1=p.maxZ();
+        BlockPos a=AutoWalk.at(origin,rot,x0,z0),b=AutoWalk.at(origin,rot,x1,z1);
+        for(int i=Math.min(a.getX(),b.getX())>>4;i<=Math.max(a.getX(),b.getX())>>4;i++)
+            for(int j=Math.min(a.getZ(),b.getZ())>>4;j<=Math.max(a.getZ(),b.getZ())>>4;j++)
+                if(!c.world.getChunkManager().isChunkLoaded(i,j))
+                    missingChunks.add(((long)i<<32)|(j&0xffffffffL));
+        var absent=new java.util.HashSet<Long>();
+        if(!missingChunks.isEmpty()||settings.ribbon())p.forEach((x,y,z,id)->{
+            if(missingChunks.isEmpty()&&(!obstruction.isEmpty()||y<1))return;
+            BlockPos pos=AutoWalk.at(origin,rot,x,z).up(y);
+            long key=((long)(pos.getX()>>4)<<32)|((pos.getZ()>>4)&0xffffffffL);
+            if(missingChunks.contains(key)){absent.add(key);return;}
+            if(!settings.ribbon()||y<=0||!obstruction.isEmpty()||id.equals("cave_air"))return;
+            var state=c.world.getBlockState(pos);
+            if(state.isAir()||state.isReplaceable()||id.split("\\[",2)[0].equals(RoadLinks.name(state)))return;
+            obstruction="Мешает "+state.getBlock().getName().getString()+" · "+pos.toShortString();
+            boxes.add(new Ghost.Box(x-.08f,y-.08f,z-.08f,1.16f,1.16f,1.16f,0xffff3030));
+            boxes.add(new Ghost.Box(x+.43f,y+1,z+.43f,.14f,10,.14f,0xffff3030));
+        });
+        if(!absent.isEmpty()){
+            for(long key:absent){
+                int dx=(int)(key>>32)*16-origin.getX(),dz=(int)key*16-origin.getZ();
+                int u=Plan.rx(dx,dz,-rot),v=Plan.rz(dx,dz,-rot);
+                u=Math.min(u,Plan.rx(dx+15,dz+15,-rot));v=Math.min(v,Plan.rz(dx+15,dz+15,-rot));
+                boxes.add(new Ghost.Box(u,1.1f,v,16,2,16,0xffff7232));
+            }
+            int u=(x0+x1)/2,v=(z0+z1)/2;
+            boxes.add(new Ghost.Box(u,1,v,1,16,1,0xff38efce));
+            var mid=AutoWalk.at(origin,rot,u,v);
+            missing="Не загружено чанков "+absent.size()+" · центр X "+mid.getX()+" Z "+mid.getZ();
+        }
+        Ghost.mark(boxes);
+    }
     private static void aim(MinecraftClient c){
+        if(locked&&origin!=null&&reviewed!=null){inspect(c,reviewed,false);return;}
         if(!editing || plan==null || c.player==null || c.world==null)return;
         HitResult hit=c.player.raycast(112,1.0f,settings.special());
         BlockPos at=null;
         if(hit.getType()==HitResult.Type.BLOCK && hit instanceof BlockHitResult bh){
             at=bh.getBlockPos();
             if(c.world.getBlockState(at).isReplaceable()&&(!settings.special()||c.world.getFluidState(at).isEmpty()))at=at.down();
+        }
+        if(inserting){
+            if(pin!=null)at=pin;
+            if(at==null){Ghost.hide();origin=insertAt=null;insertPlan=null;return;}
+            if(!at.equals(insertAt)||++stationary%10==0){
+                insertAt=at;insertPlan=new StreetJoin(c.world,at,0).insertion(true,settings.crosswalk);
+                origin=insertPlan==null?null:at;
+                if(origin==null){Ghost.hide();return;}
+                plan=insertPlan.plan();Ghost.show(plan,origin,0,false);inspect(c,plan,true);
+            }
+            return;
         }
         if(path()&&pin!=null){
             rot=0;
@@ -433,7 +516,7 @@ public final class GorodClient implements ClientModInitializer {
                 clearEdges();edgeSource=plan;edgePos=origin;edgeTurn=rot;
             }
             stationary++;
-            Ghost.show(riverPreview,origin,rot,false);return;
+            Ghost.show(riverPreview,origin,rot,false);inspect(c,riverPreview,false);return;
         }
         if(edgeSource!=plan||edgeTurn!=rot||!origin.equals(edgePos)){
             clearEdges();edgeSource=plan;edgePos=origin;edgeTurn=rot;
@@ -464,6 +547,10 @@ public final class GorodClient implements ClientModInitializer {
                 if(joined==null)joined=plan.fork();
                 if(StreetJoin.applySide(joined,settings,side))links++;
             }
+            for(var axis:scan.crossings(settings)){
+                if(joined==null)joined=plan.fork();
+                Streets.cross(joined,settings,axis.street(),axis.centre());links++;
+            }
             if(!plan.gates.isEmpty()){
                 if(joined==null)joined=plan.fork();
                 links+=new Driveways(c.world,joined,origin,rot,null).connect();
@@ -486,6 +573,7 @@ public final class GorodClient implements ClientModInitializer {
             }
         }
         Ghost.show(joined==null?plan:joined,origin,rot,settings.mode==1&&!settings.special()||settings.ribbon());
+        inspect(c,joined==null?plan:joined,false);
     }
     private static double length(int[] line){
         int x=0,z=0;
@@ -501,12 +589,20 @@ public final class GorodClient implements ClientModInitializer {
         return editing && c.currentScreen==null && c.player!=null && c.world!=null;
     }
     private static void confirm(){
-        if(origin==null){tell("Наведи прицел на землю.");return;}
+        if(origin==null){tell(inserting?"Наведи прицел на асфальт в центре пересечения.":"Наведи прицел на землю.");return;}
         if(path()&&(pin==null||settings.route.length==0)){tell("Поставь начало ЛКМ и укажи конец маршрута.");return;}
         if(settings.closed()&&settings.loop==1&&settings.route.length<4){
             tell("Для кольца укажи минимум три точки.");return;
         }
         if(routeInvalid){tell(routeError!=null?routeError:"Точка слишком далеко. Сократи маршрут.");return;}
+        inspect(MinecraftClient.getInstance(),reviewed==null?plan:reviewed,true);
+        if(!missing.isEmpty()){
+            locked=true;tell(missing+". Концы закреплены. После загрузки нажми ПКМ.");return;
+        }
+        if(inserting){
+            ClientPlayNetworking.send(new Request(false,origin,0,settings.copy(),false,Request.INSERT,0));
+            cancel();return;
+        }
         place(settings,origin,rot);
         if(settings.building()&&settings.interior)settings.roomSeed++;
         save();
@@ -518,6 +614,7 @@ public final class GorodClient implements ClientModInitializer {
     }
     public static boolean scroll(double dy){
         if(!controlling() || dy==0)return false;
+        if(locked||inserting)return true;
         int step=dy>0?1:-1;
         if(settings.mode==1){
             if(path()||pin!=null&&points())Transport.resize(settings,step);
@@ -529,6 +626,7 @@ public final class GorodClient implements ClientModInitializer {
         regenerate();aim(MinecraftClient.getInstance());return true;
     }
     private static void addPoint(){
+        if(inserting){pin=pin==null?origin:null;return;}
         if(pin==null&&origin!=null){
             int dx=centre();
             int dz=settings.mode==2?(plan.minZ()+plan.maxZ())/2:0;
@@ -570,7 +668,7 @@ public final class GorodClient implements ClientModInitializer {
         if(!controlling() || button>1)return false;
         if(action==GLFW.GLFW_PRESS){
             aim(MinecraftClient.getInstance());
-            if(button==1)confirm();else addPoint();
+            if(button==1)confirm();else if(locked)locked=false;else addPoint();
         }
         return true;
     }
@@ -600,6 +698,12 @@ public final class GorodClient implements ClientModInitializer {
         }
         if((importing||paving)&&key==GLFW.GLFW_KEY_ESCAPE&&action==GLFW.GLFW_PRESS){cancel();return true;}
         if(!controlling())return false;
+        if(locked&&action==GLFW.GLFW_PRESS){
+            if(key==GLFW.GLFW_KEY_ESCAPE)cancel();
+            else if(key==GLFW.GLFW_KEY_BACKSPACE)locked=false;
+            else if(key==GLFW.GLFW_KEY_ENTER||key==GLFW.GLFW_KEY_KP_ENTER)confirm();
+            return key==GLFW.GLFW_KEY_ESCAPE||key==GLFW.GLFW_KEY_BACKSPACE||key==GLFW.GLFW_KEY_ENTER;
+        }
         if(pin!=null&&!points()&&(action==GLFW.GLFW_PRESS||action==GLFW.GLFW_REPEAT)){
             int a=key==GLFW.GLFW_KEY_UP?1:key==GLFW.GLFW_KEY_DOWN?-1:0;
             int b=key==GLFW.GLFW_KEY_RIGHT?1:key==GLFW.GLFW_KEY_LEFT?-1:0;
@@ -614,7 +718,7 @@ public final class GorodClient implements ClientModInitializer {
         if(action!=GLFW.GLFW_PRESS)return false;
         switch(key){
             case GLFW.GLFW_KEY_ESCAPE -> cancel();
-            case GLFW.GLFW_KEY_R -> {if(!path())wheel(3);}
+            case GLFW.GLFW_KEY_R -> {if(!path()&&!inserting)wheel(3);}
             case GLFW.GLFW_KEY_V -> wheel(1);
             case GLFW.GLFW_KEY_LEFT_ALT -> MinecraftClient.getInstance().setScreen(new WheelScreen());
             case GLFW.GLFW_KEY_BACKSPACE -> back();
@@ -669,6 +773,14 @@ public final class GorodClient implements ClientModInitializer {
             pin==null?"ЛКМ закрепить   ПКМ строить":points()?
             "Укажи конец участка   ПКМ строить":"Стрелки сдвиг   ЛКМ снять   ПКМ строить";
         hint+="   Alt меню   Esc выход";
+        if(inserting){
+            title=insertPlan==null?"Врезка · наведи на асфальт в центре узла":insertPlan.plan().features.keySet().iterator().next()+" · по оси улицы";
+            hint=(pin==null?"ЛКМ закрепить":"ЛКМ снять")+"   ПКМ вставить   Esc выход";
+        }
+        if(locked)hint="ПКМ повторить    ЛКМ изменить точки    Esc выход";
+        if(locked&&missing.isEmpty())title="§aУчасток загружен · точки сохранены";
+        if(!missing.isEmpty())title="§6"+missing;
+        else if(!obstruction.isEmpty())title="§c"+obstruction;
         int x=ctx.getScaledWindowWidth()/2,y=ctx.getScaledWindowHeight()-74;
         var mat=ctx.getMatrices();
         mat.pushMatrix();

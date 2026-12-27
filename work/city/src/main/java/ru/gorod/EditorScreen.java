@@ -34,8 +34,14 @@ final class EditorScreen extends Screen {
     private Plan plan;
     private Request base;
     private HistoryPage history;
+    private String searchText="";
+    private boolean typing;
+    private HistoryPage.Row selected;
+    private long rename;
+    private static final int[] MAP_COLOUR={0xff727790,0xff949bc3,0xff697494,0xff67ada1,0xff45856a,0xffe6b56f,0xff528ef1,0xff796b91};
     private Settings originalSettings;
-    EditorScreen(HistoryPage page){super(Text.literal("Город • История"));history=page;}
+    EditorScreen(HistoryPage page){super(Text.literal("Город • История"));history=page;searchText=page.query();
+        if(!page.rows().isEmpty())selected=page.rows().getFirst();}
     EditorScreen(Request packet,Plan area,Settings previous){
         super(Text.literal("Город • Импорт"));base=packet;plan=area;originalSettings=previous;
         layout=new Layout();layout.layer=1;layout.note="Участок из мира  ·  Изменения применятся после подтверждения";
@@ -508,13 +514,19 @@ final class EditorScreen extends Screen {
                 button("Прямая",x,y,span/2-1,19,!s.path()?1:0,()->{s.bend=0;s.route=new int[0];rebuild();});
                 button("По точкам",x+span/2+1,y,span/2-1,19,s.path()?1:0,()->{s.bend=4;rebuild();});y+=26;
             }
-            int min=s.bridge()?20:s.network==2?26:12;
+            int min=s.bridge()?20:s.crossing()?s.crossingLength():s.network==2?26:12;
             number(s.path()?"Пример":"Длина",s.length,y,min,320,1,v->s.length=v);y+=32;
             if(s.river()){
                 number("Ширина русла",s.waterWidth,y,3,35,2,v->s.waterWidth=v);y+=32;
                 number("Глубина",s.waterDepth,y,1,10,1,v->s.waterDepth=v);y+=32;
             }else if(s.byRail()){
                 number("Число путей",s.tracks,y,1,4,1,v->s.tracks=v);y+=32;
+                if(s.network==1&&s.variant!=3){toggle("Упоры в тупиках",s.bufferStops,y,()->s.bufferStops=!s.bufferStops);y+=26;}
+                if(s.crossing()){
+                    toggle("Профиль соседней улицы",s.autoProfile,y,()->s.autoProfile=!s.autoProfile);y+=26;
+                    select(s.autoProfile?"Если нет улицы":"Профиль",Transport.NAMES[0],s.bridgeStyle,y,v->Transport.profile(s,v));y+=25;
+                    number("Полосы",s.lanes,y,1,6,1,v->{s.lanes=v;s.autoProfile=false;});y+=32;
+                }
             }else if(s.variant<2){
                 select("Профиль",Transport.NAMES[0],s.bridgeStyle,y,v->Transport.profile(s,v));y+=24;
                 number("Полосы",s.lanes,y,1,6,1,v->s.lanes=v);y+=32;
@@ -522,6 +534,11 @@ final class EditorScreen extends Screen {
             if(s.bridge()){
                 number("Подъём",s.deckHeight,y,2,12,1,v->s.deckHeight=v);y+=32;
                 number("Пролёт",s.span,y,8,48,1,v->s.span=v);y+=32;
+                if(s.footbridge()){toggle("Продлить до тротуара",s.approaches,y,()->s.approaches=!s.approaches);y+=26;}
+                if(s.byRail()){
+                    text("Подъезд  "+Bridges.ramp(s)+" из "+(5*s.deckHeight)+" бл.",x,y+3,PALE);y+=17;
+                    text("Пологий мост от "+(10*s.deckHeight+8)+" бл.",x,y+3,MUTED);y+=20;
+                }
             }
             if(s.path()){number("Радиус",s.radius,y,5,50,1,v->s.radius=v);y+=32;}
             if(s.network!=2){
@@ -837,10 +854,38 @@ final class EditorScreen extends Screen {
     }
     private void historyStep(int delta){
         int next=history.page()+delta;
-        if(next>=0&&next*HistoryPage.PAGE<history.total())GorodClient.history(history.tab(),next);
+        if(next>=0&&next*HistoryPage.PAGE<history.total())GorodClient.historyQuery(history.tab(),next,history.query(),history.category());
+    }
+    private void runSearch(){
+        if(rename!=0)GorodClient.group(rename,searchText);
+        else GorodClient.historyQuery(history.tab(),0,searchText,history.category());
+    }
+    private void historyMap(int x,int y,int size){
+        rect(x,y,size,size,0xff101522);
+        for(int i=1;i<8;i++){
+            int u=i*size/8;
+            rect(x+u,y,1,size,0xff21283b);rect(x,y+u,size,1,0xff21283b);
+        }
+        if(selected==null)return;
+        var a=selected.area();
+        int l=a.x0(),n=a.z0(),r=a.x1(),f=a.z1();
+        for(var e:history.map()){
+            l=Math.min(l,e.x0());r=Math.max(r,e.x1());n=Math.min(n,e.z0());f=Math.max(f,e.z1());
+        }
+        double scale=(size-12.)/Math.max(1,Math.max(r-l+1,f-n+1));
+        double cx=x+size*.5-(l+r)*.5*scale,cz=y+size*.5-(n+f)*.5*scale;
+        for(var e:history.map().reversed()){
+            int u=(int)(cx+e.x0()*scale),v=(int)(cz+e.z0()*scale);
+            int dx=Math.max(2,(int)((e.x1()-e.x0()+1)*scale)),dz=Math.max(2,(int)((e.z1()-e.z0()+1)*scale));
+            rect(u,v,dx,dz,MAP_COLOUR[Math.clamp(e.type(),0,7)]);
+        }
+        int u=(int)(cx+a.x0()*scale),v=(int)(cz+a.z0()*scale);
+        int dx=Math.max(3,(int)((a.x1()-a.x0()+1)*scale)),dz=Math.max(3,(int)((a.z1()-a.z0()+1)*scale));
+        rect(u-2,v-2,dx+4,dz+4,0xffffbf58);rect(u,v,dx,dz,0xffffffff);
+        text("С",x+5,y+5,PALE);
     }
     private void drawHistory(){
-        int width=Math.min(w-24,720),x=(w-width)/2,y=(h-414)/2;
+        int width=Math.min(w-24,810),x=(w-width)/2,y=(h-414)/2;
         rect(x,y,width,414,PANEL);rect(x,y,3,414,ON);
         text("ИСТОРИЯ МИРА",x+16,y+15,MINT);
         text("Действий  "+history.done()+"    Отменено  "+history.undone(),x+145,y+15,PALE);
@@ -849,28 +894,38 @@ final class EditorScreen extends Screen {
         button("Закрыть",x+width-72,y+8,60,22,0,this::close);
         int unit=(width-26)/3;
         for(int i=0;i<3;i++){int j=i;
-            button(new String[]{"Постройки","Все действия","Отменённые"}[i],x+13+unit*i,y+40,unit-3,23,history.tab()==i?1:0,()->GorodClient.history(j,0));
+            button(new String[]{"Постройки","Все действия","Отменённые"}[i],x+13+unit*i,y+39,unit-3,21,history.tab()==i?1:0,()->GorodClient.historyQuery(j,0,history.query(),history.category()));
         }
-        int index=0;
-        var date=java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy   HH:mm").withZone(java.time.ZoneId.systemDefault());
+        int field=width-273;
+        rect(x+13,y+66,field,21,FIELD);
+        if(typing)rect(x+13,y+86,field,1,MINT);
+        String q=(rename==0?"Поиск   ":"Группа   ")+searchText+(typing?"_":"");
+        if(!typing&&searchText.isEmpty())q="Название, группа или X Z";
+        text(crop(q,field-15),x+21,y+72,typing?TEXT:PALE);
+        action(x+13,y+66,field,21,()->typing=true);
+        button(rename==0?"Найти":"Записать",x+width-255,y+66,76,21,1,this::runSearch);
+        button("×",x+width-176,y+66,24,21,0,()->GorodClient.history(history.tab(),0));
+        button(HistoryPage.TYPES[history.category()]+"  ›",x+width-149,y+66,135,21,0,
+            ()->GorodClient.historyQuery(history.tab(),0,history.query(),(history.category()+1)%HistoryPage.TYPES.length));
+        int index=0,area=width-224;
         for(var e:history.rows()){
-            int v=y+71+index++*39;
-            rect(x+13,v,width-26,36,FIELD);
-            StyleIcons.draw(g,e.icon(),x+17,v+1,33);
-            text(crop(e.title(),158),x+57,v+6,TEXT);
-            text(e.edit()?"Правка":e.imported()?"Из мира":e.live()?"В мире":"Действие",x+57,v+21,MUTED);
-            text("X "+e.site().getX()+"  Y "+e.site().getY()+"  Z "+e.site().getZ(),x+230,v+6,PALE);
-            text(String.format(Locale.ROOT,"%,d",e.count()).replace(',',' ')+" бл.",x+230,v+21,MUTED);
-            text(date.format(java.time.Instant.ofEpochMilli(e.time())),x+width-264,v+14,PALE);
-            if(e.live())button("Редактировать",x+width-139,v+6,119,24,1,()->GorodClient.select(e.id()));
-            else if(history.tab()==2&&index==1&&history.page()==0)
-                button("Вернуть",x+width-139,v+6,119,24,2,()->{close();GorodClient.redo();});
-            else center(history.tab()==2?"В очереди":"В истории",x+width-79,v+14,MUTED);
+            int v=y+95+index++*41;
+            rect(x+13,v,area,38,e==selected?ON:hover(x+13,v,area,38)?HOVER:FIELD);
+            StyleIcons.draw(g,e.icon(),x+16,v+2,33);
+            text(crop(e.title(),166),x+55,v+6,TEXT);
+            text(crop(e.group().isEmpty()?HistoryPage.TYPES[e.area().type()]:e.group(),166),x+55,v+22,e==selected?MINT:PALE);
+            text(crop("X "+e.site().getX()+"  Y "+e.site().getY()+"  Z "+e.site().getZ(),area-303),x+231,v+6,PALE);
+            text(String.format(Locale.ROOT,"%,d",e.count()).replace(',',' ')+" бл.",x+231,v+22,e==selected?TEXT:MUTED);
+            action(x+13,v,area-86,38,()->{selected=e;typing=false;rename=0;searchText=history.query();GorodClient.mark(e);});
+            if(e.live())button("Правка",x+area-67,v+8,72,22,0,()->GorodClient.select(e.id()));
+            else center(history.tab()==2?"Отменено":"Архив",x+area-32,v+14,PALE);
         }
-        if(history.rows().isEmpty()){
-            center(history.tab()==2?"Нет отменённых действий":"Пока нет записей в этом измерении",w/2,y+177,TEXT);
-            center("Для старых построек выбери «Из мира» и укажи два угла.",w/2,y+197,PALE);
-        }
+        int col=x+width-200;
+        historyMap(col,y+95,186);
+        if(selected!=null){
+            button("Показать в мире",col,y+287,186,23,1,()->{close();GorodClient.mark(selected);GorodClient.tell(selected.title()+" · "+selected.site().toShortString());});
+            if(selected.live())button("Задать группу",col,y+316,186,21,0,()->{rename=selected.id();typing=true;searchText=selected.group();});
+        }else center("Записей нет",x+area/2,y+182,PALE);
         int pages=Math.max(1,(history.total()+HistoryPage.PAGE-1)/HistoryPage.PAGE);
         button("<",x+14,y+351,32,22,0,()->historyStep(-1));
         center((history.page()+1)+" / "+pages,x+95,y+358,PALE);
@@ -878,7 +933,7 @@ final class EditorScreen extends Screen {
         text("Всего  "+history.total(),x+200,y+358,MINT);
         if(history.done()>0)button("Отменить последнее",x+width-328,y+351,158,22,0,()->{close();GorodClient.undo();});
         if(history.undone()>0)button("Вернуть последнее",x+width-164,y+351,151,22,1,()->{close();GorodClient.redo();});
-        text("Записи сохраняются в мире. Для изменения подойди к участку и загрузи его.",x+15,y+389,PALE);
+        text(rename!=0?"Введи название группы и нажми Enter. Пустое имя снимает группу.":"Выбери строку для подсветки. Поиск по X Z находит и участки, через которые проходит точка.",x+15,y+389,PALE);
     }
     private void contents(){help=true;seamMenu=buildMenu=false;inventory=true;shelf=false;contentsPage=0;}
     private String inventoryTitle(){
@@ -1050,7 +1105,23 @@ final class EditorScreen extends Screen {
             if(Forest.active(s)){
                 var tree=Forest.current(s);
                 int height=tree.height(s),diameter=tree.breadth(height,s.treeSpan);
-                text(tree.name(),x,y+26,TEXT);
+                button(s.woodland?"Кисть леса":"Ряды",x,y+21,span-46,19,s.woodland?1:0,()->{s.woodland=!s.woodland;rebuild();});
+                if(s.woodland){
+                    for(int i=0;i<4;i++){
+                        int bit=1<<i;
+                        button(Forest.species[i],x+i*(span/4),y+46,span/4-2,18,(s.forestMix&bit)!=0?1:0,
+                           ()->{if(s.forestMix!=bit)s.forestMix^=bit;rebuild();});
+                    }
+                    number("Высота",height,y+70,3,tree.maxHeight(),1,v->s.treeHeight=v);
+                    number("От, %",s.forestMin,y+99,50,125,5,v->s.forestMin=v);
+                    number("До, %",s.forestMax,y+128,s.forestMin,150,5,v->s.forestMax=v);
+                    number("В ряду",s.rowCount,y+157,1,5,1,v->s.rowCount=v);
+                    number("Рядов",s.density+1,y+186,1,4,1,v->s.density=v-1);
+                    number("Интервал",s.clearX,y+215,0,24,1,v->s.clearX=v);
+                    number("До зданий",s.forestMargin,y+244,0,10,1,v->s.forestMargin=v);
+                    toggle("Серия",s.repeated,y+275,()->s.repeated=!s.repeated);
+                    text("V меняет состав и повороты.",x,y+303,MUTED);return;
+                }
                 button("1:1",x+span-42,y+21,42,18,0,()->{s.treeHeight=s.treeSpan=0;rebuild();});
                 number("Высота",height,y+47,3,tree.maxHeight(),1,v->s.treeHeight=v);
                 number("Размах",diameter,y+80,3,tree.maxSpan(),1,v->s.treeSpan=v);
@@ -1164,12 +1235,12 @@ final class EditorScreen extends Screen {
                     text(s.loop==2?"ЛКМ центр, ПКМ край круга.":s.loop==1?"ЛКМ точки, ПКМ замкнуть.":"ЛКМ точки, ПКМ построить.",x,y,MUTED);
                 }else if(s.bend==0){
                     text("ЛКМ ставит начало, ПКМ — конец.",x,y,MUTED);
-                    text("Заверши рядом с дорогой,",x,y+14,MUTED);
-                    text("чтобы сделать ответвление.",x,y+28,MUTED);
-                    text("Между краями — до 25 блоков.",x,y+42,MINT);
+                    button("Вставить перекрёсток",x,y+15,span,21,2,()->{client.setScreen(null);GorodClient.startInsertion();});
+                    text("Наведи на готовую дорогу.",x,y+43,MINT);
                 }else if(s.bend==3||s.bend==5){
                     text(s.bend==5?"Подведи дороги к трём сторонам.":"Съезды откроются при стыковке.",x,y,PALE);
-                    text("В мире поверни узел клавишей R.",x,y+15,MINT);
+                    button("Вставить перекрёсток",x,y+16,span,21,2,()->{client.setScreen(null);GorodClient.startInsertion();});
+                    text("Ширина по готовым улицам.",x,y+44,MINT);
                 }
             }else if(tab==1){
                 select("Тротуар",PAVING,s.sidewalk,y,v->{s.sidewalk=v;s.materials[12]="";});y+=24;
@@ -1243,7 +1314,8 @@ final class EditorScreen extends Screen {
             if(s.mode==3){
                 text("ОТДЕЛКА",x,y,MUTED);y+=16;
                 select("Палитра",Catalog.THEMES,s.theme,y,v->s.theme=v);y+=25;
-                toggle("Обстановка помещений",s.interior,y,()->s.interior=!s.interior);y+=26;
+                toggle("Обстановка помещений",s.interior,y,()->s.interior=!s.interior);y+=23;
+                toggle("Лестничные марши",s.stairs,y,()->s.stairs=!s.stairs);y+=23;
                 toggle("Показывать входы",markers,y,()->markers=!markers);y+=31;
                 select("Наполнение",DETAIL,s.detail,y,v->s.detail=v);y+=29;
                 text("Для просмотра этажей потяни",x,y,PALE);
@@ -1256,7 +1328,8 @@ final class EditorScreen extends Screen {
                 select("На крыше",new String[]{"Как в стиле","Панели","Вентиляция","Пергола"},s.attic,y,v->{s.attic=v;if(v>0)s.roof=1;});y+=23;
                 select("Террасы",new String[]{"Как в стиле","Кусты","Стекло","Подсветка"},s.terrace,y,v->s.terrace=v);y+=23;
                 select("Балконы",new String[]{"Как в стиле","Каждый этаж","Каждый 2-й","Каждый 3-й","Каждый 4-й"},s.balconyStep,y,v->{s.balconyStep=v;s.balconies=true;});y+=23;
-                toggle("Обстановка комнат",s.interior,y,()->s.interior=!s.interior);y+=25;
+                toggle("Обстановка комнат",s.interior,y,()->s.interior=!s.interior);y+=23;
+                toggle("Лестничные марши",s.stairs,y,()->s.stairs=!s.stairs);y+=23;
                 select("Наполнение",DETAIL,s.detail,y,v->s.detail=v);y+=23;
                 planting(s,x,y,span);
                 return;
@@ -1395,6 +1468,9 @@ final class EditorScreen extends Screen {
         text(crop(item.name(),span),x,y,TEXT);y+=16;
         if(tab==0){
             number("Ширина",s.width,y,s.minWidth(),s.maxWidth(),2,v->s.width=v);y+=31;
+            if(s.ribbon()&&plan!=null){
+                text((s.curves?"Габарит по X   ":"С декором и бордюром   ")+(plan.maxX()-plan.minX()+1)+" бл.",x,y,MINT);y+=17;
+            }
             number(s.ribbon()?"Длина":"Глубина",s.depth,y,s.minDepth(),s.maxDepth(),s.ribbon()?1:2,v->s.depth=v);y+=31;
         }
         if(s.mode==3){
@@ -2205,6 +2281,12 @@ final class EditorScreen extends Screen {
             return true;
         }
         if(history!=null){
+            if(typing){
+                if(k==GLFW.GLFW_KEY_ESCAPE){typing=false;rename=0;searchText=history.query();}
+                if(k==GLFW.GLFW_KEY_BACKSPACE&&!searchText.isEmpty())searchText=searchText.substring(0,searchText.offsetByCodePoints(searchText.length(),-1));
+                if(k==GLFW.GLFW_KEY_ENTER||k==GLFW.GLFW_KEY_KP_ENTER)runSearch();
+                return true;
+            }
             if(k==GLFW.GLFW_KEY_ESCAPE)close();
             if(k==GLFW.GLFW_KEY_LEFT||k==GLFW.GLFW_KEY_RIGHT)historyStep(k==GLFW.GLFW_KEY_LEFT?-1:1);
             return true;
@@ -2237,6 +2319,10 @@ final class EditorScreen extends Screen {
         return true;
     }
     @Override public boolean charTyped(CharInput ch){
+        if(history!=null){
+            if(typing&&searchText.length()+ch.asString().length()<=64&&!Character.isISOControl(ch.codepoint())&&ch.codepoint()!=167)searchText+=ch.asString();
+            return true;
+        }
         if(editSeed && seedText.length()<6 && ch.asString().matches("[A-Fa-f0-9]"))seedText+=ch.asString().toUpperCase(Locale.ROOT);
         if(part>=0 && filter.length()<38 && !Character.isISOControl(ch.codepoint())){filter+=ch.asString();search();}
         return true;
